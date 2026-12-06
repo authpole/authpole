@@ -303,23 +303,50 @@ func seedInitialData(store storage.Storage, c *cache.MemoryCache) {
 		}
 	}
 
-	// Ensure admin_console has AllowedOrigins populated even on upgraded stores so
-	// browser token exchanges from the decoupled Admin Console pass CORS.
+	// Ensure admin_console has required AllowedIDPs, RedirectURIs, and AllowedOrigins
+	// even on upgraded stores so Google/GitHub sign-in and CORS token exchange always work.
 	adminAppKey := storage.AppKey("default", "admin_console")
 	if rec, err := store.Get(ctx, adminAppKey); err == nil {
 		var adminApp models.Application
-		if json.Unmarshal(rec.Data, &adminApp) == nil && len(adminApp.AllowedOrigins) == 0 {
-			adminApp.AllowedOrigins = []string{
+		if json.Unmarshal(rec.Data, &adminApp) == nil {
+			changed := false
+			ensureSlice := func(dst *[]string, required []string) {
+				existing := make(map[string]bool, len(*dst))
+				for _, v := range *dst {
+					existing[v] = true
+				}
+				for _, r := range required {
+					if !existing[r] {
+						*dst = append(*dst, r)
+						changed = true
+					}
+				}
+			}
+
+			ensureSlice(&adminApp.AllowedIDPs, []string{"google", "github"})
+			ensureSlice(&adminApp.AllowedOrigins, []string{
 				"http://localhost:3000",
 				"http://127.0.0.1:3000",
 				"http://localhost:8080",
 				"https://authpole-admin.swii.sh",
-			}
-			adminApp.UpdatedAt = time.Now()
-			if updated, mErr := json.Marshal(&adminApp); mErr == nil {
-				if ver, putErr := store.Put(ctx, adminAppKey, updated, rec.Version); putErr == nil {
-					adminApp.Version = ver
-					c.SetApp("default", "admin_console", &adminApp, 1*time.Hour)
+			})
+			ensureSlice(&adminApp.RedirectURIs, []string{
+				"http://localhost:3000",
+				"http://localhost:3000/callback.html",
+				"http://127.0.0.1:3000",
+				"http://127.0.0.1:3000/callback.html",
+				"https://authpole-admin.swii.sh",
+				"https://authpole-admin.swii.sh/callback.html",
+			})
+
+			if changed {
+				adminApp.UpdatedAt = time.Now()
+				if updated, mErr := json.Marshal(&adminApp); mErr == nil {
+					if ver, putErr := store.Put(ctx, adminAppKey, updated, rec.Version); putErr == nil {
+						adminApp.Version = ver
+						c.SetApp("default", "admin_console", &adminApp, 1*time.Hour)
+						log.Printf("Backfilled admin_console application configuration (allowed_idps=%v)", adminApp.AllowedIDPs)
+					}
 				}
 			}
 		}
