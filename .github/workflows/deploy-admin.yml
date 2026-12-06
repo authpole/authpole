@@ -50,18 +50,6 @@ jobs:
             echo "use_oidc=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Debug OIDC claims
-        run: |
-          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r '.value')
-          echo "$TOKEN" | cut -d'.' -f2 | tr '_-' '/+' | awk '{ while (length($0) % 4 != 0) $0 = $0 "="; print }' | base64 -d | jq '{iss, aud, sub}'
-            - name: Configure AWS credentials (OIDC)
-              if: steps.aws-auth.outputs.use_oidc == 'true'
-              uses: aws-actions/configure-aws-credentials@v6.3.2
-              with:
-                role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-                aws-region: ${{ env.AWS_REGION }}
-
       - name: Configure AWS credentials (Access Keys)
         if: steps.aws-auth.outputs.use_oidc != 'true'
         uses: aws-actions/configure-aws-credentials@v4
