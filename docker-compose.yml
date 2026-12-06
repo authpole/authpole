@@ -63,5 +63,14 @@ services:
     volumes:
       - ./web/admin:/usr/share/nginx/html:ro
 
+  # Product Marketing & GTM Site (Nginx Static Host)
+  site:
+    image: nginx:alpine
+    container_name: authpole-site
+    ports:
+      - "3001:80"
+    volumes:
+      - ./web/site:/usr/share/nginx/html:ro
+
 volumes:
   minio_data:

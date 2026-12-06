@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auth Pole — Zero-Database OIDC Federation &amp; SPIFFE Workload Identity</title>
+  <meta name="description" content="Auth Pole is a multi-tenant Go OIDC broker and SPIFFE SVID issuer. Federate upstream identity providers and authenticate machine workloads with zero user database.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a href="#top" class="brand-link" aria-label="Auth Pole Home">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#0F5257"/>
+          <rect x="14.25" y="9" width="3.5" height="16.5" rx="1.2" fill="#FFFFFF"/>
+          <circle cx="16" cy="8.5" r="2.75" fill="#79D4DA"/>
+          <path d="M10.2 12.2a7 7 0 0 0 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+          <path d="M21.8 12.2a7 7 0 0 1 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span>Auth Pole</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#why">Why Auth Pole</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#integrate">Integrate</a>
+        <a href="#compare">Compare</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/></svg>
+          GitHub
+        </a>
+        <a href="https://authpole-admin.swii.sh" class="btn btn-primary js-console-link" id="navConsoleBtn">
+          Open Console
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </a>
+      </div>
+
+      <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <p class="hero-eyebrow">Multi-Tenant OIDC Broker &amp; SPIFFE Issuer</p>
+            <h1>Federation &amp; workload identity without a user database.</h1>
+            <p class="hero-lead">
+              Auth Pole brokers upstream OIDC and OAuth2 logins into clean, tenant-scoped JWTs and issues mTLS-proven SPIFFE JWT-SVIDs for your services. Drop it into Go as a library or run it as a single stateless binary backed by S3.
+            </p>
+            <div class="hero-ctas">
+              <a href="https://authpole-admin.swii.sh" class="btn btn-primary btn-lg js-console-link" id="heroConsoleBtn">
+                Launch Admin Console
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </a>
+              <a href="#integrate" class="btn btn-secondary btn-lg">
+                60-Second Quickstart
+              </a>
+            </div>
+            <div class="install-bar">
+              <code><span class="install-prefix">$</span><span id="installCmdText">go get github.com/authpole/authpole</span></code>
+              <button type="button" class="copy-icon-btn" id="copyInstallBtn">Copy</button>
+            </div>
+          </div>
+
+          <!-- Interactive Protocol & Trust Plane Inspector -->
+          <div class="protocol-card" aria-label="Interactive Trust Plane Explorer">
+            <div class="protocol-header">
+              <div class="protocol-tabs" role="tablist">
+                <button type="button" class="protocol-tab active" role="tab" aria-selected="true" data-flow="oidc">Federated OIDC</button>
+                <button type="button" class="protocol-tab" role="tab" aria-selected="false" data-flow="spiffe">SPIFFE M2M</button>
+                <button type="button" class="protocol-tab" role="tab" aria-selected="false" data-flow="embed">Embed in Go</button>
+              </div>
+            </div>
+            <div class="protocol-body">
+              <div class="flow-steps" id="flowStepsContainer">
+                <!-- Populated by site.js -->
+              </div>
+              <div class="flow-artifact-label">
+                <span id="flowArtifactTitle">Normalized RS256 Access Token</span>
+                <span class="flow-endpoint" id="flowArtifactEndpoint">POST /oauth/v2/token</span>
+              </div>
+              <pre class="flow-code" id="flowArtifactCode"></pre>
+              <div class="flow-footnote">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span id="flowFootnoteText"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-metrics" aria-label="Core architectural properties">
+          <div class="metric-item">
+            <span class="metric-value">0 tables</span>
+            <span class="metric-label">No password hashes or shadow user PII stored in Auth Pole</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-value">&lt; 1 ms</span>
+            <span class="metric-label">In-memory sharded key cache for zero-DB token verification</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-value">mTLS PoP</span>
+            <span class="metric-label">Real client-cert private key proof before minting 15-min SVIDs</span>
+          </div>
+          <div class="metric-item">
+            <span class="metric-value">S3 CAS</span>
+            <span class="metric-label">ETag optimistic locking with zero database cluster to operate</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Why Auth Pole Exists -->
+    <section class="section" id="why">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Why Auth Pole</p>
+          <h2>Keep your identity plane small, verifiable, and yours.</h2>
+          <p>
+            Most teams either overpay for per-MAU SaaS auth or inherit a heavyweight Keycloak + Postgres cluster just to federate enterprise IdPs and validate JWTs. Auth Pole strips identity down to what your platform actually needs.
+          </p>
+        </div>
+
+        <div class="pillars-grid">
+          <article class="pillar-card">
+            <span class="pillar-index">01 / ZERO USER DATABASE</span>
+            <h3>Federate identity without owning user credentials.</h3>
+            <p>
+              Customers already authenticate through Google Workspace, GitHub, Microsoft Entra, Okta, or custom OIDC/OAuth2 providers. Auth Pole translates upstream profiles into one consistent JWT schema — without storing passwords or syncing a duplicate user directory.
+            </p>
+            <div class="pillar-proof">Rejects unverified emails · Enforces S256 PKCE</div>
+          </article>
+
+          <article class="pillar-card">
+            <span class="pillar-index">02 / HUMAN + MACHINE IN ONE PLANE</span>
+            <h3>Replace static API keys with short-lived SPIFFE SVIDs.</h3>
+            <p>
+              Workloads prove possession of their client certificate via mutual TLS and exchange it for 15-minute scoped SPIFFE JWT-SVIDs. Downstream services verify requests offline using your tenant's SPIFFE trust bundle.
+            </p>
+            <div class="pillar-proof">spiffe://&lt;domain&gt;/ns/&lt;org&gt;/sa/&lt;workload&gt;</div>
+          </article>
+
+          <article class="pillar-card">
+            <span class="pillar-index">03 / LIBRARY OR EDGE BINARY</span>
+            <h3>Embed inside your Go service or deploy stateless on S3.</h3>
+            <p>
+              Import <code>github.com/authpole/authpole</code> to reuse your existing HTTP mux, tenancy model, and storage layer. Or run the standalone Go binary over S3 with Compare-And-Swap versioning and no SQL database to patch.
+            </p>
+            <div class="pillar-proof">authpole.New(cfg) · Single static Go binary</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Deep Architecture -->
+    <section class="section section-surface" id="architecture">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Security-First Architecture</p>
+          <h2>Every security invariant enforced in code, not documentation.</h2>
+          <p>
+            Built around strict tenant boundaries, deterministic key rotation, and fail-closed verification defaults.
+          </p>
+        </div>
+
+        <div class="arch-list">
+          <!-- Row 1 -->
+          <div class="arch-row">
+            <div class="arch-copy">
+              <h3>Declarative upstream federation for any OIDC or OAuth2 provider.</h3>
+              <p>
+                Built-in presets cover Google, GitHub, Microsoft, Facebook, and Instagram out of the box. Connecting Okta, Auth0, or an internal IdP requires zero code changes — declare the endpoints and map nested JSON claims directly in configuration.
+              </p>
+              <ul class="check-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Profiles fetched over TLS with the upstream access token — never trusts unverified upstream ID tokens.</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Subjects namespaced per provider plus raw <code>upstream_subject</code> for clean account linking.</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Automatic refusal when an upstream provider reports <code>email_verified: false</code>.</span>
+                </li>
+              </ul>
+            </div>
+            <div class="artifact-panel">
+              <div class="artifact-panel-head">
+                <span>POST /api/v1/idps</span>
+                <span class="artifact-badge">Claim Mapping</span>
+              </div>
+              <pre class="artifact-code">{
+  "id": "acme_okta",
+  "name": "Acme Okta Workforce",
+  "type": "oidc",
+  "authorize_url": "https://acme.okta.com/oauth2/v1/authorize",
+  "token_url": "https://acme.okta.com/oauth2/v1/token",
+  "user_info_url": "https://acme.okta.com/oauth2/v1/userinfo",
+  "claim_mapping": {
+    "subject": "sub",
+    "email": "email",
+    "email_verified": "email_verified",
+    "groups": "groups"
+  },
+  "enabled": true
+}</pre>
+            </div>
+          </div>
+
+          <!-- Row 2 -->
+          <div class="arch-row reverse">
+            <div class="arch-copy">
+              <h3>Host-pinned multi-tenancy with strict token &amp; CORS isolation.</h3>
+              <p>
+                Each tenant gets its own OIDC issuer, discovery document, signing keys, and JWKS endpoint. When embedded with <code>TenantFromHost</code>, Auth Pole strips caller-supplied query parameters and binds tenancy strictly to the routed hostname.
+              </p>
+              <ul class="check-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><code>token_use=access</code> vs <code>token_use=id</code> prevents ID tokens from being replayed as API bearer grants.</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span><code>VerifyAccessToken</code> requires explicit tenant issuer and target audience — fails closed on mismatch.</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Token redemption reflects CORS only for registered <code>allowed_origins</code>; public JWKS stays wildcard-cacheable.</span>
+                </li>
+              </ul>
+            </div>
+            <div class="artifact-panel">
+              <div class="artifact-panel-head">
+                <span>GET /organizations/acme/.well-known/openid-configuration</span>
+                <span class="artifact-badge">Per-Tenant OIDC</span>
+              </div>
+              <pre class="artifact-code">{
+  "issuer": "https://acme.example.com",
+  "authorization_endpoint": "https://acme.example.com/oauth/v2/authorize",
+  "token_endpoint": "https://acme.example.com/oauth/v2/token",
+  "jwks_uri": "https://acme.example.com/organizations/acme/.well-known/jwks.json",
+  "response_types_supported": ["code"],
+  "code_challenge_methods_supported": ["S256"],
+  "id_token_signing_alg_values_supported": ["RS256"]
+}</pre>
+            </div>
+          </div>
+
+          <!-- Row 3 -->
+          <div class="arch-row">
+            <div class="arch-copy">
+              <h3>mTLS-backed SPIFFE workloads without running SPIRE.</h3>
+              <p>
+                A raw certificate is public data — Auth Pole never trusts a PEM pasted into a header or request body. Workloads authenticate through real mutual TLS (or a verified terminating proxy) and receive short-lived 15-minute JWT-SVIDs bounded to registered audiences and scopes.
+              </p>
+              <ul class="check-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Mandatory SHA-256 certificate fingerprint binding and SPIFFE URI SAN verification.</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Enforced workload audience allow-list and scope intersection on every SVID mint.</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Authorizing services refresh <code>/.well-known/spiffe/bundle</code> and validate SVIDs locally with zero network latency.</span>
+                </li>
+              </ul>
+            </div>
+            <div class="artifact-panel">
+              <div class="artifact-panel-head">
+                <span>POST /api/v1/spiffe/svid (Mutual TLS)</span>
+                <span class="artifact-badge">15-min SVID</span>
+              </div>
+              <pre class="artifact-code">{
+  "svid": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImtleV85ZjNhIn0...",
+  "spiffe_id": "spiffe://authpole.local/ns/acme/sa/billing-worker",
+  "token_type": "Bearer",
+  "expires_in": 900,
+  "scope": "read:invoices write:charges",
+  "organization_id": "acme"
+}</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Integrate in 60 Seconds -->
+    <section class="section" id="integrate">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Developer Quickstart</p>
+          <h2>Ship multi-tenant auth in under a minute.</h2>
+          <p>
+            Choose how you want to run Auth Pole: embedded inside your existing Go binary, as a standalone edge server, or verified offline from any language.
+          </p>
+        </div>
+
+        <div class="code-workbench">
+          <div class="workbench-bar">
+            <div class="workbench-tabs" role="tablist">
+              <button type="button" class="workbench-tab active" role="tab" aria-selected="true" data-code="go-embed">Embed in Go</button>
+              <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-code="standalone">Standalone Server</button>
+              <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-code="verify-node">Verify Offline (JS)</button>
+              <button type="button" class="workbench-tab" role="tab" aria-selected="false" data-code="spiffe-curl">SPIFFE SVID (mTLS)</button>
+            </div>
+            <button type="button" class="workbench-copy" id="copyCodeBtn">Copy snippet</button>
+          </div>
+          <pre class="workbench-code" id="workbenchCode"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison Matrix -->
+    <section class="section section-surface" id="compare">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Positioning</p>
+          <h2>Built for teams that outgrew DIY OAuth, without buying a bloated IDP.</h2>
+          <p>
+            Compare Auth Pole's zero-database trust plane against traditional self-hosted and per-MAU identity platforms.
+          </p>
+        </div>
+
+        <div class="compare-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th class="col-authpole">Auth Pole</th>
+                <th>Keycloak</th>
+                <th>Managed SaaS (Auth0 / Okta)</th>
+                <th>DIY OAuth2</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="compare-feature">User PII / Password Storage</td>
+                <td class="col-authpole"><span class="tag-yes">Zero user DB</span> (pure federation)</td>
+                <td>Required (Postgres / MySQL)</td>
+                <td>Vendor-hosted user directory</td>
+                <td>You build &amp; secure it</td>
+              </tr>
+              <tr>
+                <td class="compare-feature">SPIFFE M2M Workload SVIDs</td>
+                <td class="col-authpole"><span class="tag-yes">Native mTLS &rarr; 15m JWT-SVID</span></td>
+                <td class="tag-no">Client credentials only</td>
+                <td class="tag-no">M2M token quotas &amp; add-on fees</td>
+                <td class="tag-no">Static API keys</td>
+              </tr>
+              <tr>
+                <td class="compare-feature">Embeddable Go Library</td>
+                <td class="col-authpole"><span class="tag-yes">Yes</span> (<code>authpole.New</code>)</td>
+                <td class="tag-no">No (standalone JVM)</td>
+                <td class="tag-no">No (external SaaS only)</td>
+                <td>In-process, high maintenance</td>
+              </tr>
+              <tr>
+                <td class="compare-feature">Operational Footprint</td>
+                <td class="col-authpole"><span class="tag-yes">Single Go binary + S3 CAS</span></td>
+                <td>JVM cluster + SQL HA</td>
+                <td>Zero ops, external network hop</td>
+                <td>Coupled to app releases</td>
+              </tr>
+              <tr>
+                <td class="compare-feature">Per-Tenant OIDC Issuer &amp; JWKS</td>
+                <td class="col-authpole"><span class="tag-yes">Host-pinned &amp; org-scoped</span></td>
+                <td>Heavyweight realms</td>
+                <td>Enterprise tier add-on</td>
+                <td>Error-prone to implement</td>
+              </tr>
+              <tr>
+                <td class="compare-feature">Per-MAU Tax</td>
+                <td class="col-authpole"><span class="tag-yes">None</span> (open source)</td>
+                <td>None (high infra cost)</td>
+                <td>Scales steeply with MAUs &amp; SSO</td>
+                <td>Engineering time</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Deployment Modes -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Run Anywhere</p>
+          <h2>Start locally in seconds. Scale horizontally across S3.</h2>
+        </div>
+
+        <div class="deploy-grid">
+          <article class="deploy-card">
+            <span class="deploy-tag">Mode 01 · Library</span>
+            <h3>Embedded Go Provider</h3>
+            <p>Mount <code>provider.Handler()</code> into your existing HTTP server and verify access tokens directly in-process with zero extra hops.</p>
+            <div class="deploy-cmd">go get github.com/authpole/authpole</div>
+          </article>
+
+          <article class="deploy-card">
+            <span class="deploy-tag">Mode 02 · Edge Server</span>
+            <h3>Standalone Go Binary + S3</h3>
+            <p>Run stateless instances behind your load balancer with JayDB S3 CAS persistence, Terraform AWS templates, or Docker Compose.</p>
+            <div class="deploy-cmd">./authpole -port=8080 -s3-bucket=my-bucket</div>
+          </article>
+
+          <article class="deploy-card">
+            <span class="deploy-tag">Mode 03 · Control Plane</span>
+            <h3>Decoupled Static Console</h3>
+            <p>Host the lightweight admin console on S3/CloudFront or Nginx to manage orgs, apps, upstream IdPs, RSA keys, RBAC, and SPIFFE workloads.</p>
+            <div class="deploy-cmd">npx serve web/admin -p 3000</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Final CTA Band -->
+    <section class="cta-band">
+      <div class="container cta-inner">
+        <div>
+          <h2>Take control of your identity plane today.</h2>
+          <p>
+            Open the Auth Pole Console to configure organizations, upstream IdPs, signing keys, and SPIFFE workloads — or clone the repository to embed Auth Pole directly into Go.
+          </p>
+        </div>
+        <div class="cta-actions">
+          <a href="https://authpole-admin.swii.sh" class="btn btn-light btn-lg js-console-link" id="footerConsoleBtn">
+            Open Admin Console
+          </a>
+          <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer" class="btn btn-dark-outline btn-lg">
+            View on GitHub
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>Auth Pole &mdash; Zero-database OIDC federation &amp; SPIFFE M2M identity.</div>
+      <div class="footer-links">
+        <a href="#why">Why Auth Pole</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#integrate">Quickstart</a>
+        <a href="https://authpole-admin.swii.sh" class="js-console-link">Admin Console</a>
+        <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/site.js"></script>
+</body>
+</html>

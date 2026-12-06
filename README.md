@@ -1,48 +1,56 @@
-# ⚡ Auth Pole - Mediator IDP & SPIFFE M2M Server
+# Auth Pole
 
-**Auth Pole** is a high-performance, multi-tenant Go mediator Identity Provider (IDP) and **SPIFFE M2M Provider** server. It acts as a federated authentication proxy between client applications (Service Providers / Relying Parties), upstream identity providers (Google, GitHub, Okta, SAML, or custom OIDC/OAuth2 IDPs), and machine workloads (SPIFFE SVID issuer).
+**Zero-database OIDC federation and SPIFFE workload identity — as a standalone Go binary or an embedded library.**
 
-Unlike Keycloak, **Auth Pole does not store or manage user credentials/user databases**. It standardizes identity claims across upstream IDPs, issues Auth Pole signed JWTs and SPIFFE SVIDs, and provides ultra-fast zero-database access path validation.
-
----
-
-## 🌟 Key Benefits & Capabilities
-
-- **Mediator Proxy IDP**: Implements standard OIDC (`/.well-known/openid-configuration`, `/oauth/v2/authorize`, `/oauth/v2/token`, `/oauth/v2/userinfo`) and federates upstream identity context without maintaining internal user passwords.
-- **Machine-to-Machine (M2M) & SPIFFE Provider**:
-  - Acts as a SPIFFE Identity Provider issuing standard SVIDs (`spiffe://<domain>/ns/<organization>/sa/<workload>`).
-  - Workloads authenticate using long-expiry SPIFFE client certificates to request short-lived (15-min) SPIFFE JWT-SVID tokens (`/api/v1/spiffe/svid`) with fine-grained scopes.
-  - Authorizing machines query `/.well-known/spiffe/bundle` to refresh CA certificates and public signing keys to validate machine requests offline.
-- **Zero-Latency Access Path**: In-memory thread-safe caching (`pkg/cache`) ensures JWT token verification requests (`/api/v1/auth/validate`) execute in sub-millisecond time with zero DB or S3 reads.
-- **S3 Storage with CAS Concurrency Control**: Minimal configuration, certificates, trust settings, and console RBAC are persisted in S3 (or S3-compatible emulator) with Compare-And-Swap (CAS) optimistic locking using `ETag`/`VersionID` headers.
-- **Optimized Horizontal Scale & Sharding**: Partitioned by `OrganizationID:AppID` hash (excluding KeyID), ensuring that all signing keys and certs required for an application are co-located on minimal server memory nodes across a cluster.
-- **Decoupled Admin Console UI**: Standalone static web application (`web/admin/`) designed to be hosted on a separate domain (e.g., `admin.authpole.io`), communicating via CORS REST APIs with real-time CAS conflict detection modals.
+Auth Pole sits between your applications, your services, and your customers' upstream identity providers (Google, GitHub, Microsoft Entra, Okta, or any OIDC/OAuth2 IdP). It normalizes upstream profiles into clean, tenant-scoped RS256 JWTs and issues mTLS-proven, 15-minute SPIFFE JWT-SVIDs for machine-to-machine authentication — **without storing passwords or maintaining a shadow user database**.
 
 ---
 
-## 🚀 Quickstart
+## Why Auth Pole
 
-### 1. Build & Run Auth Pole Server
+- **Zero User Database, Zero PII Liability**: Auth Pole never stores user credentials or replicates user directories. Upstream identities are verified over TLS against the provider's profile endpoint, unverified emails are refused, and claims are normalized via declarative `claim_mapping`.
+- **Human + Machine Identity in One Trust Plane**: Issue OIDC + S256 PKCE tokens for browsers and short-lived (15-min) SPIFFE JWT-SVIDs (`spiffe://<domain>/ns/<org>/sa/<workload>`) for workloads. Workloads authenticate via real mutual TLS proof-of-possession — never raw PEM headers.
+- **Embed in Go or Deploy Stateless on S3**: Import `github.com/authpole/authpole` to mount OIDC + JWKS directly inside your existing Go service using your own storage and `TenantFromHost`, or deploy the single static binary backed by S3 Compare-And-Swap (CAS) optimistic locking.
+- **Strict Multi-Tenant Isolation**: Per-tenant OIDC issuers, per-tenant discovery and JWKS endpoints, `token_use=access` vs `token_use=id` separation, mandatory audience verification (`X-Expected-Audience`), and per-application CORS origin enforcement.
+- **Sub-Millisecond Verification**: Sharded in-memory key caching (`pkg/cache`) lets services verify tokens via `VerifyAccessToken` or `/.well-known/jwks.json` with zero database reads on the hot path.
+
+---
+
+## Quickstart (60 Seconds)
+
+### 1. Run the Auth Pole Server
 
 ```bash
-# Clone and build the Go binary
-go build -o authpole ./cmd/server
-
-# Start the Auth Pole server (uses built-in S3 emulator for local dev)
-./authpole -port=8080 -data-dir=./data
+go build -o bin/authpole ./cmd/server
+./bin/authpole -port=8080 -data-dir=./data
 ```
 
-Server endpoints will be active at:
+Live protocol endpoints:
 - **OIDC Discovery**: `http://localhost:8080/.well-known/openid-configuration`
-- **JWKS Download**: `http://localhost:8080/.well-known/jwks.json?organization=default`
-- **SPIFFE SVID Endpoint**: `http://localhost:8080/api/v1/spiffe/svid`
-- **SPIFFE Trust Bundle**: `http://localhost:8080/.well-known/spiffe/bundle`
-- **Access Path Validation**: `http://localhost:8080/api/v1/auth/validate`
+- **Tenant Discovery**: `http://localhost:8080/organizations/default/.well-known/openid-configuration`
+- **JWKS**: `http://localhost:8080/organizations/default/.well-known/jwks.json`
+- **SPIFFE SVID Issuance (mTLS)**: `POST http://localhost:8080/api/v1/spiffe/svid`
+- **SPIFFE Trust Bundle**: `http://localhost:8080/.well-known/spiffe/bundle?organization=default`
+- **Access Path Validation**: `GET http://localhost:8080/api/v1/auth/validate`
 - **Admin REST API**: `http://localhost:8080/api/v1/organizations`
 
-### 2. Global Platform Admin OAuth Credentials (Environment Variables)
+### 2. Launch the Product Site & Admin Console
 
-System-level Google & GitHub OAuth client credentials used for signing into the Platform Admin Console are configured globally via environment variables (or AWS Secrets Manager):
+Both frontends are zero-build static web apps under `web/`:
+
+```bash
+# Admin Console (Control Plane) -> http://localhost:3000
+npx serve web/admin -p 3000
+
+# Product Site -> http://localhost:3001
+npx serve web/site -p 3001
+```
+
+In local development, open `http://localhost:3000`, expand **Connect with API Host & Admin Token**, set the API host to `http://localhost:8080`, and authenticate with a bearer token (or configure Google/GitHub platform OAuth credentials below).
+
+### 3. Platform Admin OAuth Credentials (Optional)
+
+To sign into the Admin Console via Google or GitHub OAuth:
 
 ```bash
 export AUTHPOLE_GOOGLE_CLIENT_ID="123456789-abc.apps.googleusercontent.com"
@@ -54,34 +62,60 @@ export AUTHPOLE_GITHUB_CLIENT_SECRET="your_github_client_secret"
 
 ---
 
-### 3. Launch Standalone Admin Console (`admin.*`)
+## Embed Auth Pole in a Go Service
 
-The Admin Console is located in `web/admin/` as a static SPA. Serve it using any static file server:
+Mount Auth Pole directly inside a host service that already owns its HTTP router, storage, and hostname tenancy:
 
-```bash
-# Serve the admin console UI
-npx serve web/admin -p 3000
+```go
+import (
+    "github.com/authpole/authpole"
+    "github.com/authpole/authpole/pkg/storage"
+)
+
+provider, err := authpole.New(authpole.Config{
+    // Identity config lives in the host's own store, not a second database.
+    Storage: hostStorage,
+
+    // Each tenant is its own OIDC issuer matching its discovery & JWKS origin.
+    IssuerResolver: authpole.IssuerFromHostPattern("https://%s.example.com"),
+
+    // Derive tenant from hostname; reserved labels never resolve to a tenant.
+    TenantResolver: authpole.TenantFromHost("example.com", "app", "admin", "www"),
+    RequireTenant:  true,
+})
+if err != nil {
+    return err
+}
+
+mux.Handle("/", provider.Handler())
 ```
-Open `http://localhost:3000` in your browser. Configure the **Auth Pole API Host** to `http://localhost:8080`.
+
+Verify bearer access tokens directly in-process on protected handlers:
+
+```go
+claims, err := provider.VerifyAccessToken(ctx, orgID, "my-api", bearerToken)
+```
+
+`VerifyAccessToken` enforces the tenant issuer, target audience, RS256 signature, expiration, and `token_use=access`.
 
 ---
 
-## 🤖 SPIFFE M2M Workload Authentication & Cert Refresh
+## SPIFFE Machine-to-Machine (mTLS -> JWT-SVID)
 
-### 1. Workload Exchanges Long-Expiry Cert for Short-Lived SVID
+### 1. Exchange mTLS Client Certificate for a 15-Minute JWT-SVID
 
-```http
-POST /api/v1/spiffe/svid HTTP/1.1
-Host: localhost:8080
-X-Organization-ID: default
-X-SPIFFE-Client-Cert: -----BEGIN CERTIFICATE-----\n...
-Content-Type: application/json
+Auth Pole requires real mutual TLS proof-of-possession (either direct `r.TLS.PeerCertificates` or a verified terminating proxy via `AUTHPOLE_TRUST_PROXY_CLIENT_CERT` + `AUTHPOLE_TRUSTED_PROXIES`). Raw certificates in untrusted headers or bodies are refused.
 
-{
-  "workload_id": "payment_service",
-  "audience": "spiffe://authpole.local/ns/default",
-  "requested_scopes": ["read:transactions", "write:payments"]
-}
+```bash
+curl --cert workload.pem --key workload.key \
+  -X POST https://authpole.example.com/api/v1/spiffe/svid \
+  -H "X-Organization-ID: default" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "workload_id": "payment_service",
+    "audience": "spiffe://authpole.local/ns/default",
+    "requested_scopes": ["read:transactions", "write:payments"]
+  }'
 ```
 
 **Response**:
@@ -97,116 +131,26 @@ Content-Type: application/json
 }
 ```
 
-### 2. Authorizing Machine Refreshes Trust Bundle
-
-```http
-GET /.well-known/spiffe/bundle?organization=default HTTP/1.1
-Host: localhost:8080
-```
-
-**Response**:
-
-```json
-{
-  "spiffe_id": "spiffe://authpole.local/ns/default/sa/trust-bundle",
-  "organization_id": "default",
-  "domain": "authpole.local",
-  "keys": {
-    "keys": [
-      { "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "ab123", ... }
-    ]
-  },
-  "version": "tb_1785632190"
-}
-```
-
----
-
-## 📦 Embedding Auth Pole in Another Service
-
-Auth Pole runs as a standalone server (`cmd/server`) or as a library inside a host
-application that already owns its HTTP surface, storage and tenancy model.
-
-```go
-import (
-    "github.com/authpole/authpole"
-    "github.com/authpole/authpole/pkg/storage"
-)
-
-provider, err := authpole.New(authpole.Config{
-    // Identity records live in the host's own store, not a second database.
-    Storage: hostStorage,
-
-    // Each tenant is its own OIDC issuer. This MUST be the exact origin that
-    // serves the tenant's discovery document and JWKS, or conformant clients
-    // will reject the tokens after validating discovery.
-    IssuerResolver: authpole.IssuerFromHostPattern("https://%s.example.com"),
-
-    // Derive the tenant from the hostname that routed the request. Reserved
-    // labels never resolve to a tenant.
-    TenantResolver: authpole.TenantFromHost("example.com", "app", "admin", "www"),
-})
-if err != nil {
-    return err
-}
-
-mux.Handle("/", provider.Handler())
-```
-
-On the host's own request path, verify access tokens through the provider:
-
-```go
-claims, err := provider.VerifyAccessToken(ctx, orgID, "my-api", bearerToken)
-```
-
-`VerifyAccessToken` demands the issuer, the audience and `token_use=access`, so a
-token minted for another tenant, another API, or an ID token presented as an access
-token is refused.
-
-> **Tenant resolution matters.** The default resolver reads the `organization` query
-> parameter, which is only appropriate for a single-tenant dev server — a
-> caller-supplied parameter must never select whose data is returned. Multi-tenant
-> deployments should pass `TenantFromHost`.
-
----
-
-## 🔒 Compare-And-Swap (CAS) Optimistic Locking
-
-All persistent updates sent to Auth Pole require the current object version:
-
-```http
-POST /api/v1/admin/spiffe/workloads HTTP/1.1
-Host: localhost:8080
-Content-Type: application/json
-X-Organization-ID: default
-X-Expected-Version: v1_ab12cd34
-
-{
-  "id": "payment_service",
-  "name": "Payment Processing Service",
-  "spiffe_id": "spiffe://authpole.local/ns/default/sa/payment-service",
-  "allowed_scopes": ["read:transactions"],
-  "version": "v1_ab12cd34"
-}
-```
-
-If another session updated the object in S3, Auth Pole responds with `409 Conflict`:
-
-```json
-{
-  "error": "cas_conflict",
-  "message": "cas conflict: current version \"v2_99ef\" != expected version \"v1_ab12cd34\""
-}
-```
-
-The Admin Console UI automatically catches `409 Conflict` and prompts the user to refresh the latest data.
-
----
-
-## 🧪 Unit & Integration Testing
-
-Run the test suite with race detector enabled:
+### 2. Authorizing Service Refreshes the SPIFFE Trust Bundle
 
 ```bash
+curl -s "https://authpole.example.com/.well-known/spiffe/bundle?organization=default"
+```
+
+---
+
+## Compare-And-Swap (CAS) Optimistic Locking
+
+Every write to the Admin API carries `X-Expected-Version` (matching the object's S3 ETag/version). Concurrent modifications fail safely with `409 Conflict` (`cas_conflict`), and the Console prompts the operator to reload the latest state before saving.
+
+---
+
+## Verification & Testing
+
+```bash
+# Run Go unit & race tests
 go test -v -race ./...
+
+# Verify Console & Product Site JS syntax, DOM ID mappings, and local endpoints
+make test-web
 ```

@@ -148,9 +148,17 @@ func seedInitialData(store storage.Storage, c *cache.MemoryCache) {
 			RedirectURIs: []string{
 				"http://localhost:3000",
 				"http://localhost:3000/callback.html",
+				"http://127.0.0.1:3000",
+				"http://127.0.0.1:3000/callback.html",
 				"http://localhost:8080/admin/",
 				"https://authpole-admin.swii.sh",
 				"https://authpole-admin.swii.sh/callback.html",
+			},
+			AllowedOrigins: []string{
+				"http://localhost:3000",
+				"http://127.0.0.1:3000",
+				"http://localhost:8080",
+				"https://authpole-admin.swii.sh",
 			},
 			AllowedIDPs: []string{"google", "github"},
 			Scopes:      []string{"openid", "profile", "email"},
@@ -292,6 +300,28 @@ func seedInitialData(store storage.Storage, c *cache.MemoryCache) {
 		if ver, putErr := store.Put(ctx, swiishAppKey, appBytes, ""); putErr == nil {
 			swiishApp.Version = ver
 			c.SetApp("default", "swiish", swiishApp, 1*time.Hour)
+		}
+	}
+
+	// Ensure admin_console has AllowedOrigins populated even on upgraded stores so
+	// browser token exchanges from the decoupled Admin Console pass CORS.
+	adminAppKey := storage.AppKey("default", "admin_console")
+	if rec, err := store.Get(ctx, adminAppKey); err == nil {
+		var adminApp models.Application
+		if json.Unmarshal(rec.Data, &adminApp) == nil && len(adminApp.AllowedOrigins) == 0 {
+			adminApp.AllowedOrigins = []string{
+				"http://localhost:3000",
+				"http://127.0.0.1:3000",
+				"http://localhost:8080",
+				"https://authpole-admin.swii.sh",
+			}
+			adminApp.UpdatedAt = time.Now()
+			if updated, mErr := json.Marshal(&adminApp); mErr == nil {
+				if ver, putErr := store.Put(ctx, adminAppKey, updated, rec.Version); putErr == nil {
+					adminApp.Version = ver
+					c.SetApp("default", "admin_console", &adminApp, 1*time.Hour)
+				}
+			}
 		}
 	}
 }

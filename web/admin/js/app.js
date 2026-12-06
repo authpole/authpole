@@ -1,18 +1,28 @@
 document.addEventListener('DOMContentLoaded', () => {
   const apiHostInput = document.getElementById('apiHostInput');
+  const loginApiHostInput = document.getElementById('loginApiHostInput');
+  const loginAdminTokenInput = document.getElementById('loginAdminTokenInput');
+  const loginTokenBtn = document.getElementById('loginTokenBtn');
+  const loginErrorBox = document.getElementById('loginErrorBox');
+  const toggleHostEditBtn = document.getElementById('toggleHostEditBtn');
+  const hostEditorBox = document.getElementById('hostEditorBox');
+
   const organizationSelect = document.getElementById('organizationSelect');
   const statusDot = document.getElementById('statusDot');
   const statusText = document.getElementById('statusText');
 
+  const pageBreadcrumb = document.getElementById('pageBreadcrumb');
   const pageTitle = document.getElementById('pageTitle');
   const pageDescription = document.getElementById('pageDescription');
   const refreshBtn = document.getElementById('refreshBtn');
   const createBtn = document.getElementById('createBtn');
+  const createBtnLabel = document.getElementById('createBtnLabel');
   const inviteUserBtn = document.getElementById('inviteUserBtn');
 
   const modalOverlay = document.getElementById('modalOverlay');
   const modalTitle = document.getElementById('modalTitle');
   const modalBody = document.getElementById('modalBody');
+  const modalCasBadge = document.getElementById('modalCasBadge');
   const modalCloseBtn = document.getElementById('modalCloseBtn');
   const modalCancelBtn = document.getElementById('modalCancelBtn');
   const modalSaveBtn = document.getElementById('modalSaveBtn');
@@ -26,14 +36,46 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const authProfileView = document.getElementById('authProfileView');
   const oidcSignOutBtn = document.getElementById('oidcSignOutBtn');
+  const adminUserInitials = document.getElementById('adminUserInitials');
   const adminUserName = document.getElementById('adminUserName');
   const adminUserEmail = document.getElementById('adminUserEmail');
 
-  let currentTab = 'organizations';
+  const mobileSidebarBtn = document.getElementById('mobileSidebarBtn');
+  const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+  const toastContainer = document.getElementById('toastContainer');
+
+  // Default API host: saved host -> localhost:8080 if local -> production host
+  const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const savedHost = localStorage.getItem('authpole_api_host');
+  const initialHost = savedHost || (isLocalHost ? 'http://localhost:8080' : 'https://authpole.swii.sh');
+  apiHostInput.value = initialHost;
+  if (loginApiHostInput) loginApiHostInput.value = initialHost;
+
+  // Wire Product Site links cleanly for local dev vs deployed
+  if (isLocalHost) {
+    const siteUrl = window.location.port === '3000'
+      ? `${window.location.protocol}//${window.location.hostname}:3001`
+      : '../site/index.html';
+    document.querySelectorAll('.js-site-link').forEach((el) => el.setAttribute('href', siteUrl));
+  }
+
+  let currentTab = 'overview';
   let currentSubTab = 'rbac-users';
   let editingRecord = null;
+  let userHasSeenOnboarding = false;
 
-  // Initialize API client with Token, CAS conflict handler, and Unauthorized Handler
+  // In-memory record stores (avoids embedding raw JSON into HTML attributes)
+  const recordStore = {
+    apps: new Map(),
+    idps: new Map(),
+    workloads: new Map(),
+    users: new Map(),
+    teams: new Map(),
+    roles: new Map()
+  };
+  let cachedJwksText = '';
+  let cachedSpiffeBundleText = '';
+
   const api = new AuthPoleAPI(
     () => apiHostInput.value,
     () => organizationSelect.value,
@@ -42,24 +84,83 @@ document.addEventListener('DOMContentLoaded', () => {
     () => requireAuthentication()
   );
 
+  function escapeHtml(val) {
+    return String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showToast(message, type = 'info') {
+    if (!toastContainer) return;
+    const el = document.createElement('div');
+    el.className = `toast ${type === 'error' ? 'toast-error' : type === 'success' ? 'toast-success' : ''}`;
+    el.textContent = message;
+    toastContainer.appendChild(el);
+    setTimeout(() => el.remove(), 3400);
+  }
+
+  async function copyToClipboard(text, label = 'Copied to clipboard') {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    showToast(label, 'success');
+  }
+
+  function decodeJWTPart(b64Url) {
+    const padded = b64Url.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(padded));
+  }
+
   function getAuthenticatedUserProfile() {
     const token = localStorage.getItem('authpole_admin_token');
     const idToken = localStorage.getItem('authpole_id_token') || token;
     if (!token) return null;
 
+    if (token === 'authpole_admin_secret_token_123' || !token.includes('.')) {
+      return {
+        name: 'Local Admin',
+        email: 'token-session@local',
+        sub: 'static_admin'
+      };
+    }
+
     try {
       const parts = idToken.split('.');
       if (parts.length === 3) {
-        const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+        const payload = decodeJWTPart(parts[1]);
         return {
           name: payload.name || payload.preferred_username || payload.sub || 'Admin User',
-          email: payload.email || `${payload.sub}@authpole.io`,
-          sub: payload.sub
+          email: payload.email || `${payload.sub || 'admin'}@authpole.io`,
+          sub: payload.sub || 'admin'
         };
       }
-    } catch (_) {}
+    } catch (_) {
+      return {
+        name: 'Admin Session',
+        email: 'bearer-token@authpole',
+        sub: 'static_admin'
+      };
+    }
 
     return null;
+  }
+
+  function computeInitials(name) {
+    const parts = String(name || 'AD').trim().split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return String(name || 'AD').slice(0, 2).toUpperCase();
   }
 
   function requireAuthentication() {
@@ -72,17 +173,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (adminUserName) adminUserName.textContent = profile.name;
     if (adminUserEmail) adminUserEmail.textContent = profile.email;
+    if (adminUserInitials) adminUserInitials.textContent = computeInitials(profile.name);
     if (authProfileView) authProfileView.classList.remove('hidden');
     if (loginScreenOverlay) loginScreenOverlay.classList.add('hidden');
     return true;
   }
 
   function triggerOAuthLogin(idpHint = '') {
-    const apiHost = apiHostInput.value.replace(/\/$/, '');
+    const chosenHost = (loginApiHostInput && loginApiHostInput.value.trim()) || apiHostInput.value.trim();
+    const apiHost = chosenHost.replace(/\/$/, '');
+    apiHostInput.value = apiHost;
     localStorage.setItem('authpole_api_host', apiHost);
 
     const redirectURI = `${window.location.origin}/callback.html`;
-    let authURL = `${apiHost}/oauth/v2/authorize?organization=${organizationSelect.value || 'default'}&client_id=admin_console&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=openid profile email`;
+    let authURL = `${apiHost}/oauth/v2/authorize?organization=${encodeURIComponent(organizationSelect.value || 'default')}&client_id=admin_console&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=${encodeURIComponent('openid profile email')}`;
     if (idpHint) {
       authURL += `&idp=${encodeURIComponent(idpHint)}&idp_hint=${encodeURIComponent(idpHint)}`;
     }
@@ -92,91 +196,217 @@ document.addEventListener('DOMContentLoaded', () => {
   if (loginGoogleBtn) loginGoogleBtn.addEventListener('click', () => triggerOAuthLogin('google'));
   if (loginGithubBtn) loginGithubBtn.addEventListener('click', () => triggerOAuthLogin('github'));
 
+  if (loginTokenBtn) {
+    loginTokenBtn.addEventListener('click', async () => {
+      const host = (loginApiHostInput.value || '').trim().replace(/\/$/, '');
+      const token = (loginAdminTokenInput.value || '').trim();
+      loginErrorBox.classList.add('hidden');
+
+      if (!host || !token) {
+        loginErrorBox.textContent = 'Enter both the Auth Pole API host URL and an admin bearer token.';
+        loginErrorBox.classList.remove('hidden');
+        return;
+      }
+
+      apiHostInput.value = host;
+      localStorage.setItem('authpole_api_host', host);
+      localStorage.setItem('authpole_admin_token', token);
+
+      try {
+        loginTokenBtn.disabled = true;
+        loginTokenBtn.textContent = 'Connecting...';
+        await api.getOrganizations({ skipUnauthorizedHook: true });
+        requireAuthentication();
+        showToast('Connected to Auth Pole control plane', 'success');
+        await loadOrganizationsDropdownOnly();
+        await loadCurrentTabData();
+      } catch (err) {
+        localStorage.removeItem('authpole_admin_token');
+        loginErrorBox.textContent = `Connection failed: ${err.message}`;
+        loginErrorBox.classList.remove('hidden');
+      } finally {
+        loginTokenBtn.disabled = false;
+        loginTokenBtn.textContent = 'Connect to Server';
+      }
+    });
+  }
+
   if (oidcSignOutBtn) {
     oidcSignOutBtn.addEventListener('click', () => {
       localStorage.removeItem('authpole_admin_token');
       localStorage.removeItem('authpole_id_token');
       requireAuthentication();
+      showToast('Signed out');
     });
   }
 
-  requireAuthentication();
+  if (toggleHostEditBtn && hostEditorBox) {
+    toggleHostEditBtn.addEventListener('click', () => {
+      hostEditorBox.classList.toggle('hidden');
+    });
+  }
 
-  // Tab Definitions & Subtitles
+  // Mobile sidebar drawer
+  function closeMobileSidebar() {
+    document.body.classList.remove('sidebar-open');
+  }
+  if (mobileSidebarBtn) {
+    mobileSidebarBtn.addEventListener('click', () => document.body.classList.toggle('sidebar-open'));
+  }
+  if (sidebarBackdrop) {
+    sidebarBackdrop.addEventListener('click', closeMobileSidebar);
+  }
+
   const tabInfo = {
-    organizations: { title: 'Organizations', desc: 'Multi-tenant organization units, domain settings, and initial admin user provision.' },
-    apps: { title: 'Applications (Service Providers)', desc: 'Configure registered relying party applications, OAuth credentials, and redirect URIs.' },
-    idps: { title: 'Upstream Identity Providers', desc: 'Manage federated IDP integrations (OIDC, OAuth2, SAML, Mock).' },
-    keys: { title: 'Signing Keys & JWKS', desc: 'Manage RSA/EdDSA asymmetric key pairs and public JWKS download.' },
-    rbac: { title: 'Users, Teams & Roles', desc: 'Console administration RBAC, user invitations, and permission assignments.' },
-    workloads: { title: 'M2M & SPIFFE Workload Identities', desc: 'Register machine workloads, bind long-expiry SPIFFE cert fingerprints, and download trust bundles.' },
-    simulator: { title: 'Auth Flow & Token Lab', desc: 'Test proxy authentication login flow and access path token validation.' }
+    overview: {
+      title: 'Overview',
+      desc: 'Tenant protocol endpoints, federation readiness, and trust plane health.',
+      createLabel: 'New Organization'
+    },
+    organizations: {
+      title: 'Organizations',
+      desc: 'Multi-tenant isolation units, primary domains, and super-admin bootstrap.',
+      createLabel: 'New Organization'
+    },
+    apps: {
+      title: 'Applications',
+      desc: 'Registered OIDC relying parties, PKCE settings, CORS origins, and audiences.',
+      createLabel: 'New Application'
+    },
+    idps: {
+      title: 'Upstream Identity Providers',
+      desc: 'Federated OIDC and OAuth2 providers with built-in presets and custom claim mappings.',
+      createLabel: 'Add Upstream IdP'
+    },
+    keys: {
+      title: 'Signing Keys & JWKS',
+      desc: 'Per-tenant RSA signing keys and public JWKS distribution for offline validation.',
+      createLabel: ''
+    },
+    workloads: {
+      title: 'SPIFFE Workloads',
+      desc: 'Machine identities bound by mTLS SHA-256 certificate fingerprints and audience allow-lists.',
+      createLabel: 'Register Workload'
+    },
+    rbac: {
+      title: 'Users, Teams & Roles',
+      desc: 'Console administration access control, user invitations, and role permissions.',
+      createLabel: 'New User'
+    },
+    simulator: {
+      title: 'Auth & Token Lab',
+      desc: 'Test OIDC authorization flows and verify tokens against the zero-latency access path.',
+      createLabel: ''
+    }
   };
 
-  // Event Listeners
-  document.querySelectorAll('.nav-item').forEach(item => {
+  function updateCreateButtonLabel() {
+    if (currentTab === 'keys' || currentTab === 'simulator') {
+      createBtn.style.display = 'none';
+      return;
+    }
+    createBtn.style.display = 'inline-flex';
+    if (currentTab === 'rbac') {
+      const map = {
+        'rbac-users': 'New Admin User',
+        'rbac-teams': 'New Team',
+        'rbac-roles': 'New Role'
+      };
+      createBtnLabel.textContent = map[currentSubTab] || 'New Record';
+    } else {
+      createBtnLabel.textContent = tabInfo[currentTab]?.createLabel || 'New Record';
+    }
+  }
+
+  function updateBreadcrumb() {
+    const org = organizationSelect.value || 'default';
+    const label = tabInfo[currentTab]?.title || 'Overview';
+    if (pageBreadcrumb) {
+      pageBreadcrumb.textContent = `${org} / ${label}`;
+    }
+  }
+
+  function switchTab(tab) {
+    currentTab = tabInfo[tab] ? tab : 'overview';
+    document.querySelectorAll('.nav-item').forEach((el) => {
+      el.classList.toggle('active', el.dataset.tab === currentTab);
+    });
+    document.querySelectorAll('.tab-pane').forEach((pane) => pane.classList.remove('active'));
+    const pane = document.getElementById(`tab-${currentTab}`) || document.getElementById('tab-overview');
+    if (pane) pane.classList.add('active');
+
+    pageTitle.textContent = tabInfo[currentTab].title;
+    pageDescription.textContent = tabInfo[currentTab].desc;
+    updateBreadcrumb();
+    updateCreateButtonLabel();
+    closeMobileSidebar();
+    loadCurrentTabData();
+  }
+
+  // Navigation listeners
+  document.querySelectorAll('.nav-item').forEach((item) => {
     item.addEventListener('click', (e) => {
       e.preventDefault();
-      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-      item.classList.add('active');
-
-      const tab = item.dataset.tab;
-      switchTab(tab);
+      switchTab(item.dataset.tab);
     });
   });
 
-  document.querySelectorAll('.subnav-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.subnav-btn').forEach(b => b.classList.remove('active'));
-      document.querySelectorAll('.subtab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('[data-jump-tab]').forEach((card) => {
+    card.addEventListener('click', () => switchTab(card.dataset.jumpTab));
+  });
 
+  document.querySelectorAll('.subnav-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.subnav-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.subtab-pane').forEach((p) => p.classList.remove('active'));
       btn.classList.add('active');
       currentSubTab = btn.dataset.subtab;
-      const subtabPane = document.getElementById(`subtab-${currentSubTab}`) || document.getElementById(currentSubTab);
-      if (subtabPane) {
-        subtabPane.classList.add('active');
-      }
+      const pane = document.getElementById(`subtab-${currentSubTab}`);
+      if (pane) pane.classList.add('active');
+      updateCreateButtonLabel();
       loadCurrentTabData();
     });
   });
 
-  refreshBtn.addEventListener('click', () => loadCurrentTabData());
+  refreshBtn.addEventListener('click', () => {
+    loadCurrentTabData();
+    showToast('Refreshed control plane data');
+  });
   createBtn.addEventListener('click', () => openCreateModal());
-  if (inviteUserBtn) {
-    inviteUserBtn.addEventListener('click', () => openInviteModal());
-  }
+  if (inviteUserBtn) inviteUserBtn.addEventListener('click', () => openInviteModal());
+
   organizationSelect.addEventListener('change', () => {
     if (organizationSelect.value === '__create_new__') {
+      organizationSelect.value = organizationSelect.options[0]?.value || 'default';
       openEditModal('organization', null);
       return;
     }
+    updateBreadcrumb();
     loadCurrentTabData();
   });
-  apiHostInput.addEventListener('change', () => checkHealth());
+
+  apiHostInput.addEventListener('change', () => {
+    const clean = apiHostInput.value.trim().replace(/\/$/, '');
+    apiHostInput.value = clean;
+    if (loginApiHostInput) loginApiHostInput.value = clean;
+    localStorage.setItem('authpole_api_host', clean);
+    checkHealth();
+    loadCurrentTabData();
+  });
 
   modalCloseBtn.addEventListener('click', closeModal);
   modalCancelBtn.addEventListener('click', closeModal);
   modalSaveBtn.addEventListener('click', handleSaveRecord);
+
+  modalOverlay.addEventListener('click', (e) => {
+    if (e.target === modalOverlay) closeModal();
+  });
 
   casConflictRefreshBtn.addEventListener('click', () => {
     casConflictOverlay.classList.add('hidden');
     closeModal();
     loadCurrentTabData();
   });
-
-  function switchTab(tab) {
-    currentTab = tab;
-    document.querySelectorAll('.tab-pane').forEach(pane => pane.classList.remove('active'));
-    const pane = document.getElementById(`tab-${tab}`) || document.getElementById('tab-organizations');
-    if (pane) pane.classList.add('active');
-
-    pageTitle.textContent = tabInfo[tab] ? tabInfo[tab].title : 'Organizations';
-    pageDescription.textContent = tabInfo[tab] ? tabInfo[tab].desc : '';
-
-    createBtn.style.display = (tab === 'keys' || tab === 'simulator') ? 'none' : 'inline-flex';
-
-    loadCurrentTabData();
-  }
 
   async function checkHealth() {
     try {
@@ -193,77 +423,606 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  let userHasSeenOnboarding = false;
-
-  async function loadOrganizationsList() {
-    try {
-      let orgs = [];
-      const userProfile = getAuthenticatedUserProfile();
-      
-      // Try fetching user specific organizations if logged in
-      if (userProfile && userProfile.sub !== 'static_admin') {
-        try {
-          const { data: uOrgs } = await api.getUserOrganizations();
-          orgs = uOrgs || [];
-        } catch (_) {
-          const { data } = await api.getOrganizations();
-          orgs = data || [];
-        }
-      } else {
+  async function fetchOrganizationsArray() {
+    let orgs = [];
+    const userProfile = getAuthenticatedUserProfile();
+    if (userProfile && userProfile.sub !== 'static_admin') {
+      try {
+        const { data: uOrgs } = await api.getUserOrganizations();
+        orgs = uOrgs || [];
+      } catch (_) {
         const { data } = await api.getOrganizations();
         orgs = data || [];
       }
+    } else {
+      const { data } = await api.getOrganizations();
+      orgs = data || [];
+    }
+    return orgs;
+  }
 
-      // Check if logged-in user belongs to 0 organizations
+  async function loadOrganizationsDropdownOnly() {
+    try {
+      const orgs = await fetchOrganizationsArray();
+      const currentSelected = organizationSelect.value;
+      organizationSelect.innerHTML = '';
+      orgs.forEach((o) => {
+        const opt = document.createElement('option');
+        opt.value = o.id;
+        opt.textContent = `${o.id} — ${o.name}`;
+        if (o.id === currentSelected) opt.selected = true;
+        organizationSelect.appendChild(opt);
+      });
+      const createOpt = document.createElement('option');
+      createOpt.value = '__create_new__';
+      createOpt.textContent = '+ Create new organization...';
+      organizationSelect.appendChild(createOpt);
+      updateBreadcrumb();
+      return orgs;
+    } catch (err) {
+      console.error('Failed to populate organization selector:', err);
+      return [];
+    }
+  }
+
+  async function loadOverview() {
+    const orgID = organizationSelect.value || 'default';
+    const host = apiHostInput.value.replace(/\/$/, '');
+
+    // Render protocol endpoints immediately
+    const endpoints = [
+      { name: 'OIDC Discovery', url: `${host}/organizations/${orgID}/.well-known/openid-configuration` },
+      { name: 'Organization JWKS', url: `${host}/organizations/${orgID}/.well-known/jwks.json` },
+      { name: 'SPIFFE Trust Bundle', url: `${host}/organizations/${orgID}/.well-known/spiffe/bundle` },
+      { name: 'Access Path Validate', url: `${host}/api/v1/auth/validate` }
+    ];
+
+    const listEl = document.getElementById('overviewEndpointsList');
+    if (listEl) {
+      listEl.innerHTML = endpoints.map((ep, idx) => `
+        <div class="endpoint-row">
+          <div class="endpoint-meta">
+            <span class="endpoint-name">${escapeHtml(ep.name)}</span>
+            <span class="endpoint-url" title="${escapeHtml(ep.url)}">${escapeHtml(ep.url)}</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm js-copy-ep" data-ep-idx="${idx}">Copy</button>
+        </div>
+      `).join('');
+
+      listEl.querySelectorAll('.js-copy-ep').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ep = endpoints[Number(btn.dataset.epIdx)];
+          if (ep) copyToClipboard(ep.url, `Copied ${ep.name} URL`);
+        });
+      });
+    }
+
+    try {
+      const [appsRes, idpsRes, keysRes, workloadsRes] = await Promise.allSettled([
+        api.getApps(),
+        api.getIDPs(),
+        api.getKeys(),
+        api.getWorkloads()
+      ]);
+
+      const apps = appsRes.status === 'fulfilled' ? (appsRes.value.data || []) : [];
+      const idps = idpsRes.status === 'fulfilled' ? (idpsRes.value.data || []) : [];
+      const keys = keysRes.status === 'fulfilled' ? (keysRes.value.data || []) : [];
+      const workloads = workloadsRes.status === 'fulfilled' ? (workloadsRes.value.data || []) : [];
+
+      const activeKeys = keys.filter((k) => k.active);
+      const enabledIdps = idps.filter((i) => i.enabled);
+      const pinnedWorkloads = workloads.filter((w) => w.active && w.cert_fingerprint);
+
+      document.getElementById('statAppsCount').textContent = String(apps.length);
+      document.getElementById('statIdpsCount').textContent = String(enabledIdps.length);
+      document.getElementById('statKeysCount').textContent = String(activeKeys.length);
+      document.getElementById('statWorkloadsCount').textContent = String(workloads.length);
+
+      const checklist = [
+        {
+          done: enabledIdps.length > 0,
+          title: 'Upstream Identity Provider configured',
+          detail: enabledIdps.length > 0 ? `${enabledIdps.length} active provider(s)` : 'Add Google, GitHub, Microsoft, or custom OIDC',
+          tab: 'idps',
+          action: 'Configure'
+        },
+        {
+          done: apps.length > 0,
+          title: 'Relying Party Application registered',
+          detail: apps.length > 0 ? `${apps.length} registered client(s)` : 'Register an OIDC or PKCE SPA client',
+          tab: 'apps',
+          action: 'Manage'
+        },
+        {
+          done: activeKeys.length > 0,
+          title: 'Tenant RSA Signing Key published in JWKS',
+          detail: activeKeys.length > 0 ? `${activeKeys.length} active RS256 key(s)` : 'Generate a 2048-bit RSA key pair',
+          tab: 'keys',
+          action: 'Inspect'
+        },
+        {
+          done: pinnedWorkloads.length > 0,
+          title: 'SPIFFE Workload mTLS Fingerprint bound',
+          detail: pinnedWorkloads.length > 0
+            ? `${pinnedWorkloads.length} workload(s) ready for mTLS SVID issuance`
+            : 'Add a SHA-256 cert fingerprint to a workload',
+          tab: 'workloads',
+          action: 'Configure'
+        }
+      ];
+
+      const checklistEl = document.getElementById('overviewChecklist');
+      if (checklistEl) {
+        checklistEl.innerHTML = checklist.map((item, i) => `
+          <div class="checklist-row">
+            <div class="checklist-info">
+              <span class="step-badge ${item.done ? 'done' : ''}">${item.done ? '✓' : i + 1}</span>
+              <div>
+                <div style="font-weight: 700; font-size: 0.85rem;">${escapeHtml(item.title)}</div>
+                <div style="font-size: 0.77rem; color: var(--ink-muted);">${escapeHtml(item.detail)}</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm js-check-jump" data-tab="${item.tab}">${item.action}</button>
+          </div>
+        `).join('');
+
+        checklistEl.querySelectorAll('.js-check-jump').forEach((btn) => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load overview metrics:', err);
+    }
+  }
+
+  async function loadOrganizationsList() {
+    try {
+      const orgs = await loadOrganizationsDropdownOnly();
+      const userProfile = getAuthenticatedUserProfile();
       if (userProfile && orgs.length === 0 && !userHasSeenOnboarding) {
         userHasSeenOnboarding = true;
         openEditModal('organization', null);
       }
 
-      const currentSelected = organizationSelect.value;
-      organizationSelect.innerHTML = '';
-      orgs.forEach(o => {
-        const opt = document.createElement('option');
-        opt.value = o.id;
-        opt.textContent = `${o.id} (${o.name})`;
-        if (o.id === currentSelected) opt.selected = true;
-        organizationSelect.appendChild(opt);
+      const grid = document.getElementById('organizationsGrid');
+      if (!grid) return;
+
+      if (orgs.length === 0) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;"><strong>No organizations yet</strong>Create your first tenant isolation unit to issue OIDC tokens and SPIFFE SVIDs.</div>`;
+        return;
+      }
+
+      const activeOrgId = organizationSelect.value;
+      grid.innerHTML = orgs.map((o) => `
+        <div class="card card-interactive">
+          <div class="section-header" style="margin-bottom: 10px;">
+            <div>
+              <h3>${escapeHtml(o.name)}</h3>
+              <p class="subtitle">Domain: <span class="code-inline">${escapeHtml(o.domain || 'Not set')}</span></p>
+            </div>
+            ${o.id === activeOrgId ? '<span class="card-badge badge-emerald">Active</span>' : ''}
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; font-size: 0.8rem; color: var(--ink-muted);">
+            <div>Org ID: <span class="code-inline">${escapeHtml(o.id)}</span></div>
+            ${o.version ? `<div>CAS Rev: <span class="code-inline">${escapeHtml(String(o.version).slice(0, 14))}</span></div>` : ''}
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" class="btn btn-secondary btn-sm switch-org-btn" data-id="${escapeHtml(o.id)}" style="flex: 1;">Switch</button>
+            <button type="button" class="btn btn-secondary btn-sm edit-org-btn" data-id="${escapeHtml(o.id)}" style="flex: 1;">Settings</button>
+          </div>
+        </div>
+      `).join('');
+
+      grid.querySelectorAll('.switch-org-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          organizationSelect.value = btn.dataset.id;
+          updateBreadcrumb();
+          showToast(`Switched active organization to ${btn.dataset.id}`, 'success');
+          loadCurrentTabData();
+        });
       });
 
-      const createOpt = document.createElement('option');
-      createOpt.value = '__create_new__';
-      createOpt.textContent = '➕ Create New Organization...';
-      organizationSelect.appendChild(createOpt);
-
-      const grid = document.getElementById('organizationsGrid');
-      if (grid) {
-        grid.innerHTML = orgs.map(o => `
-          <div class="card">
-            <div class="section-header">
-              <h3>${o.name}</h3>
-            </div>
-            <p class="subtitle">Domain: <span class="code-inline">${o.domain || 'N/A'}</span></p>
-            <p class="subtitle">Organization ID: <span class="code-inline">${o.id}</span></p>
-            <button class="btn btn-secondary btn-block edit-org-btn" data-id="${o.id}">Edit Organization</button>
-          </div>
-        `).join('');
-
-        document.querySelectorAll('.edit-org-btn').forEach(btn => {
-          btn.addEventListener('click', async () => {
-            const { data: org } = await api.getOrganization(btn.dataset.id);
-            openEditModal('organization', org);
-          });
+      grid.querySelectorAll('.edit-org-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const { data: org } = await api.getOrganization(btn.dataset.id);
+          openEditModal('organization', org);
         });
-      }
+      });
     } catch (err) {
       console.error('Failed to load organizations:', err);
     }
   }
 
+  async function loadApps() {
+    try {
+      const { data } = await api.getApps();
+      const apps = data || [];
+      recordStore.apps.clear();
+      apps.forEach((a) => recordStore.apps.set(a.id, a));
+
+      const tbody = document.getElementById('appsTableBody');
+      if (apps.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state" style="border:none; padding: 28px;"><strong>No applications registered</strong>Create an OIDC application to enable federated user logins for this organization.</div></td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = apps.map((a) => {
+        const isPublic = Boolean(a.public || !a.client_secret);
+        return `
+          <tr>
+            <td><strong>${escapeHtml(a.name)}</strong></td>
+            <td><span class="code-inline">${escapeHtml(a.client_id)}</span></td>
+            <td><span class="card-badge ${isPublic ? 'badge-teal' : 'badge-neutral'}">${isPublic ? 'PKCE Public' : 'Confidential'}</span></td>
+            <td>
+              <div class="chip-list">
+                ${(a.redirect_uris || []).map((u) => `<span class="code-inline">${escapeHtml(u)}</span>`).join('') || '<span style="color: var(--ink-muted);">None</span>'}
+              </div>
+            </td>
+            <td>
+              <div class="chip-list">
+                ${(a.allowed_idps || []).map((i) => `<span class="card-badge badge-teal">${escapeHtml(i)}</span>`).join('') || '<span class="card-badge badge-neutral">Tenant default</span>'}
+              </div>
+            </td>
+            <td>
+              <button type="button" class="btn btn-secondary btn-sm edit-app-btn" data-id="${escapeHtml(a.id)}">Configure</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      tbody.querySelectorAll('.edit-app-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const app = recordStore.apps.get(btn.dataset.id);
+          if (app) openEditModal('app', app);
+        });
+      });
+    } catch (err) {
+      console.error('Failed to load apps:', err);
+    }
+  }
+
+  async function loadIDPs() {
+    try {
+      const { data } = await api.getIDPs();
+      const idps = data || [];
+      recordStore.idps.clear();
+      idps.forEach((i) => recordStore.idps.set(i.id, i));
+
+      const grid = document.getElementById('idpsGrid');
+      if (idps.length === 0) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1;"><strong>No upstream identity providers configured</strong>Connect Google, GitHub, Microsoft, Facebook, Instagram, or any custom OIDC/OAuth2 IdP.</div>`;
+        return;
+      }
+
+      grid.innerHTML = idps.map((i) => `
+        <div class="card card-interactive">
+          <div class="section-header" style="margin-bottom: 10px;">
+            <div>
+              <h3>${escapeHtml(i.name)}</h3>
+              <p class="subtitle">IDP ID: <span class="code-inline">${escapeHtml(i.id)}</span></p>
+            </div>
+            <div class="chip-list">
+              <span class="card-badge badge-neutral">${escapeHtml((i.type || 'oidc').toUpperCase())}</span>
+              <span class="card-badge ${i.enabled ? 'badge-emerald' : 'badge-amber'}">${i.enabled ? 'Enabled' : 'Disabled'}</span>
+            </div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; font-size: 0.8rem; color: var(--ink-muted);">
+            <div>Client ID: <span class="code-inline">${escapeHtml(i.client_id || 'Not set')}</span></div>
+            ${i.preset ? `<div>Preset: <span class="code-inline">${escapeHtml(i.preset)}</span></div>` : ''}
+            ${i.user_info_url ? `<div>UserInfo: <span class="code-inline">${escapeHtml(i.user_info_url)}</span></div>` : ''}
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm btn-block edit-idp-btn" data-id="${escapeHtml(i.id)}">Configure Provider</button>
+        </div>
+      `).join('');
+
+      grid.querySelectorAll('.edit-idp-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idp = recordStore.idps.get(btn.dataset.id);
+          if (idp) openEditModal('idp', idp);
+        });
+      });
+    } catch (err) {
+      console.error('Failed to load IDPs:', err);
+    }
+  }
+
+  async function loadKeysAndJWKS() {
+    try {
+      const { data: jwks } = await api.getJWKS();
+      cachedJwksText = typeof jwks === 'string' ? jwks : JSON.stringify(jwks, null, 2);
+      document.getElementById('jwksCodeView').textContent = cachedJwksText;
+
+      const { data: keys } = await api.getKeys();
+      const keyList = keys || [];
+      const tbody = document.getElementById('keysTableBody');
+
+      if (keyList.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state" style="border:none; padding: 24px;"><strong>No signing keys found</strong>Generate an RSA-2048 key pair to begin signing JWTs.</div></td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = keyList.map((k) => `
+        <tr>
+          <td><span class="code-inline">${escapeHtml(k.kid)}</span></td>
+          <td><span class="card-badge badge-teal">${escapeHtml(k.algorithm)}</span></td>
+          <td>${escapeHtml(k.app_id || 'Organization-wide')}</td>
+          <td><span class="card-badge ${k.active ? 'badge-emerald' : 'badge-amber'}">${k.active ? 'Active' : 'Inactive'}</span></td>
+          <td style="color: var(--ink-muted); font-size: 0.8rem;">${escapeHtml(new Date(k.created_at).toLocaleString())}</td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      console.error('Failed to load keys:', err);
+    }
+  }
+
+  async function loadWorkloads() {
+    try {
+      const { data: bundle } = await api.getSPIFFEBundle();
+      cachedSpiffeBundleText = typeof bundle === 'string' ? bundle : JSON.stringify(bundle, null, 2);
+      document.getElementById('spiffeBundleCodeView').textContent = cachedSpiffeBundleText;
+
+      const { data: workloads } = await api.getWorkloads();
+      const list = workloads || [];
+      recordStore.workloads.clear();
+      list.forEach((w) => recordStore.workloads.set(w.id, w));
+
+      const tbody = document.getElementById('workloadsTableBody');
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state" style="border:none; padding: 24px;"><strong>No SPIFFE workloads registered</strong>Register a machine workload and bind its SHA-256 client cert fingerprint for mTLS SVID issuance.</div></td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = list.map((w) => `
+        <tr>
+          <td><strong>${escapeHtml(w.name)}</strong></td>
+          <td><span class="code-inline">${escapeHtml(w.spiffe_id)}</span></td>
+          <td>
+            ${w.cert_fingerprint
+              ? `<span class="code-inline" title="${escapeHtml(w.cert_fingerprint)}">${escapeHtml(w.cert_fingerprint.slice(0, 16))}…</span>`
+              : '<span class="card-badge badge-amber">Missing Fingerprint</span>'}
+          </td>
+          <td>
+            <div class="chip-list">
+              ${(w.allowed_scopes || []).map((s) => `<span class="card-badge badge-teal">${escapeHtml(s)}</span>`).join('') || '<span style="color:var(--ink-muted);">None</span>'}
+            </div>
+          </td>
+          <td><span class="card-badge ${w.active ? 'badge-emerald' : 'badge-amber'}">${w.active ? 'Active' : 'Disabled'}</span></td>
+          <td>
+            <button type="button" class="btn btn-secondary btn-sm edit-workload-btn" data-id="${escapeHtml(w.id)}">Edit</button>
+          </td>
+        </tr>
+      `).join('');
+
+      tbody.querySelectorAll('.edit-workload-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const w = recordStore.workloads.get(btn.dataset.id);
+          if (w) openEditModal('workload', w);
+        });
+      });
+    } catch (err) {
+      console.error('Failed to load SPIFFE workloads:', err);
+    }
+  }
+
+  async function loadRBAC() {
+    try {
+      const { data: users } = await api.getUsers();
+      recordStore.users.clear();
+      (users || []).forEach((u) => recordStore.users.set(u.id, u));
+
+      document.getElementById('usersTableBody').innerHTML = (users || []).map((u) => {
+        let statusBadge = `<span class="card-badge badge-emerald">Active</span>`;
+        if (u.status === 'invited') statusBadge = `<span class="card-badge badge-amber">Invited</span>`;
+        else if (!u.active) statusBadge = `<span class="card-badge badge-amber">Disabled</span>`;
+
+        return `
+          <tr>
+            <td><strong>${escapeHtml(u.name)}</strong></td>
+            <td>${escapeHtml(u.email)}</td>
+            <td><div class="chip-list">${(u.role_ids || []).map((r) => `<span class="card-badge badge-teal">${escapeHtml(r)}</span>`).join('')}</div></td>
+            <td><div class="chip-list">${(u.team_ids || []).map((t) => `<span class="card-badge badge-neutral">${escapeHtml(t)}</span>`).join('')}</div></td>
+            <td>${statusBadge}</td>
+            <td><button type="button" class="btn btn-secondary btn-sm edit-user-btn" data-id="${escapeHtml(u.id)}">Edit</button></td>
+          </tr>
+        `;
+      }).join('') || `<tr><td colspan="6"><div class="empty-state" style="border:none;"><strong>No admin users</strong></div></td></tr>`;
+
+      document.querySelectorAll('.edit-user-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const u = recordStore.users.get(btn.dataset.id);
+          if (u) openEditModal('user', u);
+        });
+      });
+
+      const { data: teams } = await api.getTeams();
+      recordStore.teams.clear();
+      (teams || []).forEach((t) => recordStore.teams.set(t.id, t));
+
+      document.getElementById('teamsGrid').innerHTML = (teams || []).map((t) => `
+        <div class="card card-interactive">
+          <h3>${escapeHtml(t.name)}</h3>
+          <p class="subtitle" style="margin-bottom: 12px;">${escapeHtml(t.description || 'No description')}</p>
+          <div class="chip-list" style="margin-bottom: 14px;">
+            ${(t.role_ids || []).map((r) => `<span class="card-badge badge-teal">${escapeHtml(r)}</span>`).join('')}
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm btn-block edit-team-btn" data-id="${escapeHtml(t.id)}">Edit Team</button>
+        </div>
+      `).join('') || `<div class="empty-state" style="grid-column: 1 / -1;"><strong>No teams created</strong></div>`;
+
+      document.querySelectorAll('.edit-team-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const t = recordStore.teams.get(btn.dataset.id);
+          if (t) openEditModal('team', t);
+        });
+      });
+
+      const { data: roles } = await api.getRoles();
+      recordStore.roles.clear();
+      (roles || []).forEach((r) => recordStore.roles.set(r.id, r));
+
+      document.getElementById('rolesGrid').innerHTML = (roles || []).map((r) => `
+        <div class="card card-interactive">
+          <h3>${escapeHtml(r.name)}</h3>
+          <p class="subtitle" style="margin-bottom: 12px;">${escapeHtml(r.description || 'No description')}</p>
+          <div class="chip-list" style="margin-bottom: 14px;">
+            ${(r.permissions || []).map((p) => `<span class="code-inline">${escapeHtml(p)}</span>`).join('')}
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm btn-block edit-role-btn" data-id="${escapeHtml(r.id)}">Edit Role</button>
+        </div>
+      `).join('') || `<div class="empty-state" style="grid-column: 1 / -1;"><strong>No roles defined</strong></div>`;
+
+      document.querySelectorAll('.edit-role-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const r = recordStore.roles.get(btn.dataset.id);
+          if (r) openEditModal('role', r);
+        });
+      });
+    } catch (err) {
+      console.error('Failed to load RBAC:', err);
+    }
+  }
+
+  function updateSimPreviewUrl() {
+    const clientID = document.getElementById('simClientID').value.trim();
+    const redirectURI = document.getElementById('simRedirectURI').value.trim();
+    const scope = document.getElementById('simScope').value.trim();
+    const orgID = organizationSelect.value || 'default';
+    const host = apiHostInput.value.replace(/\/$/, '');
+    const url = `${host}/organizations/${encodeURIComponent(orgID)}/oauth/v2/authorize?client_id=${encodeURIComponent(clientID)}&redirect_uri=${encodeURIComponent(redirectURI)}&response_type=code&scope=${encodeURIComponent(scope)}`;
+    const preview = document.getElementById('simAuthUrlPreview');
+    if (preview) preview.textContent = url;
+    return url;
+  }
+
+  async function loadSimulator() {
+    try {
+      const { data: apps } = await api.getApps();
+      const appList = apps || [];
+      const simSelect = document.getElementById('simAppSelect');
+      simSelect.innerHTML = appList.map((a) => `<option value="${escapeHtml(a.client_id)}">${escapeHtml(a.name)} (${escapeHtml(a.client_id)})</option>`).join('');
+
+      const syncSelectedApp = () => {
+        const chosen = appList.find((a) => a.client_id === simSelect.value);
+        if (chosen) {
+          document.getElementById('simClientID').value = chosen.client_id;
+          if (chosen.redirect_uris && chosen.redirect_uris.length > 0) {
+            document.getElementById('simRedirectURI').value = chosen.redirect_uris[0];
+          }
+          if (chosen.scopes && chosen.scopes.length > 0) {
+            document.getElementById('simScope').value = chosen.scopes.join(' ');
+          }
+          const audInput = document.getElementById('simExpectedAudience');
+          if (audInput) {
+            audInput.value = (chosen.audiences && chosen.audiences[0]) || chosen.client_id;
+          }
+        }
+        updateSimPreviewUrl();
+      };
+
+      simSelect.onchange = syncSelectedApp;
+      document.getElementById('simRedirectURI').oninput = updateSimPreviewUrl;
+      document.getElementById('simScope').oninput = updateSimPreviewUrl;
+      syncSelectedApp();
+
+      document.getElementById('simStartBtn').onclick = () => {
+        window.open(updateSimPreviewUrl(), '_blank', 'noopener');
+      };
+
+      document.getElementById('simValidateBtn').onclick = async () => {
+        const token = document.getElementById('simTokenInput').value.trim();
+        const expectedAudience = document.getElementById('simExpectedAudience').value.trim();
+        const appID = document.getElementById('simValidateAppID').value.trim();
+        const resultBox = document.getElementById('simValidationResult');
+        resultBox.classList.remove('hidden', 'is-valid', 'is-invalid');
+
+        if (!token) {
+          resultBox.classList.add('is-invalid');
+          resultBox.textContent = 'Paste a Bearer JWT token to validate.';
+          return;
+        }
+        if (!expectedAudience) {
+          resultBox.classList.add('is-invalid');
+          resultBox.textContent = 'Expected Audience is required (sent as X-Expected-Audience).';
+          return;
+        }
+
+        let decodedPreview = null;
+        try {
+          const parts = token.split('.');
+          if (parts.length === 3) {
+            decodedPreview = {
+              header: decodeJWTPart(parts[0]),
+              payload: decodeJWTPart(parts[1])
+            };
+          }
+        } catch (_) {}
+
+        try {
+          const res = await api.validateToken(token, expectedAudience, appID);
+          resultBox.classList.add(res.ok ? 'is-valid' : 'is-invalid');
+          resultBox.textContent = JSON.stringify({
+            http_status: res.status,
+            latency_ms: res.latencyMs,
+            access_path_response: res.data,
+            ...(decodedPreview ? { decoded_jwt: decodedPreview } : {})
+          }, null, 2);
+        } catch (err) {
+          resultBox.classList.add('is-invalid');
+          resultBox.textContent = `Validation request failed: ${err.message}`;
+        }
+      };
+    } catch (err) {
+      console.error('Failed to load simulator:', err);
+    }
+  }
+
+  // Keys & SPIFFE Bundle copy / download / generate buttons
+  document.getElementById('copyJwksBtn').addEventListener('click', () => {
+    if (cachedJwksText) copyToClipboard(cachedJwksText, 'Copied JWKS JSON');
+  });
+
+  document.getElementById('downloadJwksBtn').addEventListener('click', async () => {
+    const { data: jwks } = await api.getJWKS();
+    const content = typeof jwks === 'string' ? jwks : JSON.stringify(jwks, null, 2);
+    const blob = new Blob([content], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `jwks_${organizationSelect.value}.json`;
+    a.click();
+  });
+
+  document.getElementById('copySpiffeBundleBtn').addEventListener('click', () => {
+    if (cachedSpiffeBundleText) copyToClipboard(cachedSpiffeBundleText, 'Copied SPIFFE Trust Bundle JSON');
+  });
+
+  document.getElementById('downloadSpiffeBundleBtn').addEventListener('click', async () => {
+    const { data: bundle } = await api.getSPIFFEBundle();
+    const content = typeof bundle === 'string' ? bundle : JSON.stringify(bundle, null, 2);
+    const blob = new Blob([content], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `spiffe_bundle_${organizationSelect.value}.json`;
+    a.click();
+  });
+
+  document.getElementById('generateKeyBtn').addEventListener('click', async () => {
+    try {
+      await api.generateKey('');
+      showToast('Generated new RSA-2048 signing key pair', 'success');
+      loadKeysAndJWKS();
+    } catch (err) {
+      showToast(`Failed to generate key: ${err.message}`, 'error');
+    }
+  });
+
   async function loadCurrentTabData() {
     if (!requireAuthentication()) return;
     checkHealth();
-    if (currentTab === 'organizations' || currentTab === 'tenants') {
+    if (currentTab === 'overview') {
+      await loadOrganizationsDropdownOnly();
+      await loadOverview();
+    } else if (currentTab === 'organizations' || currentTab === 'tenants') {
       await loadOrganizationsList();
     } else if (currentTab === 'apps') {
       await loadApps();
@@ -280,262 +1039,28 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  async function loadApps() {
-    try {
-      const { data } = await api.getApps();
-      const apps = data || [];
-      const tbody = document.getElementById('appsTableBody');
-
-      tbody.innerHTML = apps.map(a => `
-        <tr>
-          <td><strong>${a.name}</strong></td>
-          <td><span class="code-inline">${a.client_id}</span></td>
-          <td>${(a.redirect_uris || []).map(u => `<div class="code-inline">${u}</div>`).join('')}</td>
-          <td>${(a.allowed_idps || []).map(i => `<span class="card-badge badge-cyan">${i}</span>`).join(' ')}</td>
-          <td>
-            <button class="btn btn-secondary edit-app-btn" data-app='${JSON.stringify(a)}'>Edit</button>
-          </td>
-        </tr>
-      `).join('');
-
-      document.querySelectorAll('.edit-app-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const app = JSON.parse(btn.dataset.app);
-          openEditModal('app', app);
-        });
-      });
-    } catch (err) {
-      console.error('Failed to load apps:', err);
-    }
-  }
-
-  async function loadIDPs() {
-    try {
-      const { data } = await api.getIDPs();
-      const idps = data || [];
-      const grid = document.getElementById('idpsGrid');
-
-      grid.innerHTML = idps.map(i => `
-        <div class="card">
-          <div class="section-header">
-            <h3>${i.name}</h3>
-            <span class="card-badge ${i.enabled ? 'badge-emerald' : 'badge-amber'}">${i.type.toUpperCase()}</span>
-          </div>
-          <p class="subtitle">IDP ID: <span class="code-inline">${i.id}</span></p>
-          <p class="subtitle">Client ID: <span class="code-inline">${i.client_id}</span></p>
-          <button class="btn btn-secondary btn-block edit-idp-btn" style="margin-top: 1rem;" data-idp='${JSON.stringify(i)}'>Configure IDP</button>
-        </div>
-      `).join('');
-
-      document.querySelectorAll('.edit-idp-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          openEditModal('idp', JSON.parse(btn.dataset.idp));
-        });
-      });
-    } catch (err) {
-      console.error('Failed to load IDPs:', err);
-    }
-  }
-
-  async function loadKeysAndJWKS() {
-    try {
-      const { data: jwks } = await api.getJWKS();
-      document.getElementById('jwksCodeView').textContent = typeof jwks === 'string' ? jwks : JSON.stringify(jwks, null, 2);
-
-      const { data: keys } = await api.getKeys();
-      const keyList = keys || [];
-      const tbody = document.getElementById('keysTableBody');
-
-      tbody.innerHTML = keyList.map(k => `
-        <tr>
-          <td><span class="code-inline">${k.kid}</span></td>
-          <td><span class="card-badge badge-cyan">${k.algorithm}</span></td>
-          <td>${k.app_id || 'Global Key'}</td>
-          <td><span class="card-badge ${k.active ? 'badge-emerald' : 'badge-amber'}">${k.active ? 'ACTIVE' : 'INACTIVE'}</span></td>
-          <td>${new Date(k.created_at).toLocaleString()}</td>
-        </tr>
-      `).join('');
-    } catch (err) {
-      console.error('Failed to load keys:', err);
-    }
-  }
-
-  async function loadWorkloads() {
-    try {
-      const { data: bundle } = await api.getSPIFFEBundle();
-      document.getElementById('spiffeBundleCodeView').textContent = typeof bundle === 'string' ? bundle : JSON.stringify(bundle, null, 2);
-
-      const { data: workloads } = await api.getWorkloads();
-      const list = workloads || [];
-      const tbody = document.getElementById('workloadsTableBody');
-
-      tbody.innerHTML = list.map(w => `
-        <tr>
-          <td><strong>${w.name}</strong></td>
-          <td><span class="code-inline">${w.spiffe_id}</span></td>
-          <td><span class="code-inline">${(w.cert_fingerprint || 'N/A').substring(0, 16)}...</span></td>
-          <td>${(w.allowed_scopes || []).map(s => `<span class="card-badge badge-cyan">${s}</span>`).join(' ')}</td>
-          <td><span class="card-badge ${w.active ? 'badge-emerald' : 'badge-amber'}">${w.active ? 'Active' : 'Disabled'}</span></td>
-          <td>
-            <button class="btn btn-secondary edit-workload-btn" data-workload='${JSON.stringify(w)}'>Edit</button>
-          </td>
-        </tr>
-      `).join('');
-
-      document.querySelectorAll('.edit-workload-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          openEditModal('workload', JSON.parse(btn.dataset.workload));
-        });
-      });
-    } catch (err) {
-      console.error('Failed to load SPIFFE workloads:', err);
-    }
-  }
-
-  document.getElementById('downloadJwksBtn').addEventListener('click', async () => {
-    const { data: jwks } = await api.getJWKS();
-    const content = typeof jwks === 'string' ? jwks : JSON.stringify(jwks, null, 2);
-    const blob = new Blob([content], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `jwks_${organizationSelect.value}.json`;
-    a.click();
-  });
-
-  document.getElementById('downloadSpiffeBundleBtn').addEventListener('click', async () => {
-    const { data: bundle } = await api.getSPIFFEBundle();
-    const content = typeof bundle === 'string' ? bundle : JSON.stringify(bundle, null, 2);
-    const blob = new Blob([content], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `spiffe_bundle_${organizationSelect.value}.json`;
-    a.click();
-  });
-
-  document.getElementById('generateKeyBtn').addEventListener('click', async () => {
-    try {
-      await api.generateKey('');
-      loadKeysAndJWKS();
-    } catch (err) {
-      alert(`Failed to generate key: ${err.message}`);
-    }
-  });
-
-  async function loadRBAC() {
-    try {
-      const { data: users } = await api.getUsers();
-      document.getElementById('usersTableBody').innerHTML = (users || []).map(u => {
-        let statusBadge = `<span class="card-badge badge-emerald">Active</span>`;
-        if (u.status === 'invited') {
-          statusBadge = `<span class="card-badge badge-amber">Invited</span>`;
-        } else if (!u.active) {
-          statusBadge = `<span class="card-badge badge-amber">Disabled</span>`;
-        }
-        return `
-        <tr>
-          <td><strong>${u.name}</strong></td>
-          <td>${u.email}</td>
-          <td>${(u.role_ids || []).map(r => `<span class="card-badge badge-cyan">${r}</span>`).join(' ')}</td>
-          <td>${(u.team_ids || []).map(t => `<span class="card-badge badge-emerald">${t}</span>`).join(' ')}</td>
-          <td>${statusBadge}</td>
-          <td>
-            <button class="btn btn-secondary edit-user-btn" data-user='${JSON.stringify(u)}'>Edit User</button>
-          </td>
-        </tr>
-      `}).join('');
-
-      document.querySelectorAll('.edit-user-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          openEditModal('user', JSON.parse(btn.dataset.user));
-        });
-      });
-
-      const { data: teams } = await api.getTeams();
-      document.getElementById('teamsGrid').innerHTML = (teams || []).map(t => `
-        <div class="card">
-          <h3>${t.name}</h3>
-          <p class="subtitle">${t.description}</p>
-          <button class="btn btn-secondary btn-block edit-team-btn" style="margin-top: 1rem;" data-team='${JSON.stringify(t)}'>Edit Team</button>
-        </div>
-      `).join('');
-
-      document.querySelectorAll('.edit-team-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          openEditModal('team', JSON.parse(btn.dataset.team));
-        });
-      });
-
-      const { data: roles } = await api.getRoles();
-      document.getElementById('rolesGrid').innerHTML = (roles || []).map(r => `
-        <div class="card">
-          <h3>${r.name}</h3>
-          <p class="subtitle">${r.description}</p>
-          <div style="margin-bottom: 1rem;">Permissions: ${(r.permissions || []).map(p => `<span class="code-inline">${p}</span> `).join('')}</div>
-          <button class="btn btn-secondary btn-block edit-role-btn" data-role='${JSON.stringify(r)}'>Edit Role</button>
-        </div>
-      `).join('');
-
-      document.querySelectorAll('.edit-role-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          openEditModal('role', JSON.parse(btn.dataset.role));
-        });
-      });
-    } catch (err) {
-      console.error('Failed to load RBAC:', err);
-    }
-  }
-
-  async function loadSimulator() {
-    const { data: apps } = await api.getApps();
-    const simSelect = document.getElementById('simAppSelect');
-    simSelect.innerHTML = (apps || []).map(a => `<option value="${a.client_id}">${a.name} (${a.client_id})</option>`).join('');
-
-    document.getElementById('simStartBtn').onclick = () => {
-      const clientID = document.getElementById('simClientID').value;
-      const redirectURI = document.getElementById('simRedirectURI').value;
-      const scope = document.getElementById('simScope').value;
-      const authURL = `${apiHostInput.value.replace(/\/$/, '')}/oauth/v2/authorize?organization=${organizationSelect.value}&client_id=${clientID}&redirect_uri=${encodeURIComponent(redirectURI)}&scope=${encodeURIComponent(scope)}`;
-      window.open(authURL, '_blank');
-    };
-
-    document.getElementById('simValidateBtn').onclick = async () => {
-      const token = document.getElementById('simTokenInput').value.trim();
-      const resultBox = document.getElementById('simValidationResult');
-      resultBox.classList.remove('hidden');
-
-      if (!token) {
-        resultBox.textContent = 'Error: Please enter a JWT token string.';
-        return;
-      }
-
-      try {
-        const res = await api.validateToken(token);
-        resultBox.textContent = JSON.stringify(res, null, 2);
-      } catch (err) {
-        resultBox.textContent = `Validation Error: ${err.message}`;
-      }
-    };
-  }
-
+  // Modals
   async function openInviteModal() {
     editingRecord = { type: 'invite_user', record: null };
-    modalTitle.textContent = '📧 Invite User to Organization';
+    modalTitle.textContent = 'Invite Admin User';
+    modalCasBadge.textContent = '';
+
     const { data: availableRoles } = await api.getRoles();
-    const rolesHTML = (availableRoles || []).map(r => `
+    const rolesHTML = (availableRoles || []).map((r) => `
       <label class="checkbox-label">
-        <input type="checkbox" name="mUserRoles" value="${r.id}" />
-        <span><strong>${r.name}</strong> <span class="code-inline" style="font-size:0.75rem">${r.id}</span></span>
+        <input type="checkbox" name="mUserRoles" value="${escapeHtml(r.id)}" />
+        <span><strong>${escapeHtml(r.name)}</strong> <span class="code-inline">${escapeHtml(r.id)}</span></span>
       </label>
-    `).join('') || '<div style="font-size:0.8rem; color:var(--text-muted);">No roles available.</div>';
+    `).join('') || '<div style="font-size:0.8rem; color:var(--ink-muted);">No roles available.</div>';
 
     modalBody.innerHTML = `
       <div class="form-group">
-        <label>Email Address *</label>
-        <input type="email" id="mEmail" placeholder="colleague@example.com" required />
+        <label for="mEmail">Email Address *</label>
+        <input type="email" id="mEmail" placeholder="engineer@company.com" required />
       </div>
       <div class="form-group">
-        <label>Full Name</label>
-        <input type="text" id="mName" placeholder="Jane Smith" />
+        <label for="mName">Full Name</label>
+        <input type="text" id="mName" placeholder="Jordan Taylor" />
       </div>
       <div class="form-group">
         <label>Assign Roles</label>
@@ -547,127 +1072,223 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function openEditModal(type, record) {
     editingRecord = { type, record };
-    const typeLabelMap = { organization: 'Organization', app: 'Application', idp: 'Identity Provider', workload: 'Workload', user: 'User', team: 'Team', role: 'Role', tenant: 'Organization' };
+    const typeLabelMap = {
+      organization: 'Organization',
+      app: 'Application',
+      idp: 'Upstream IdP',
+      workload: 'SPIFFE Workload',
+      user: 'Admin User',
+      team: 'Team',
+      role: 'Role',
+      tenant: 'Organization'
+    };
     const typeLabel = typeLabelMap[type] || type;
-    modalTitle.textContent = record ? `Edit ${typeLabel} Settings` : `Create New ${typeLabel}`;
+    modalTitle.textContent = record ? `Edit ${typeLabel}` : `Create ${typeLabel}`;
+    modalCasBadge.textContent = record?.version ? `CAS: ${String(record.version).slice(0, 14)}` : 'New record';
 
     if (type === 'organization' || type === 'tenant') {
       const profile = getAuthenticatedUserProfile();
       const defaultName = (!record && profile) ? profile.name : '';
-      const defaultEmail = (!record && profile) ? profile.email : '';
+      const defaultEmail = (!record && profile && profile.sub !== 'static_admin') ? profile.email : '';
 
       const initialUserFields = !record ? `
-        <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 1.2rem 0;" />
-        <h4 style="margin-bottom: 0.3rem; color: var(--text-color);">Initial Admin User (Logged In Account)</h4>
-        <p class="subtitle" style="margin-bottom: 0.8rem;">You will automatically be provisioned as the Super Administrator of this new organization.</p>
-        <div class="form-group">
-          <label>Admin Name</label>
-          <input type="text" id="mInitUserName" value="${defaultName}" placeholder="Org Admin Name" />
-        </div>
-        <div class="form-group">
-          <label>Admin Email</label>
-          <input type="email" id="mInitUserEmail" value="${defaultEmail}" placeholder="admin@orgdomain.com" />
+        <hr class="divider" />
+        <div style="font-weight: 700; font-size: 0.88rem; margin-bottom: 4px;">Initial Super Administrator</div>
+        <p class="subtitle" style="margin-bottom: 12px;">Provision an initial administrator record for this organization.</p>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mInitUserName">Admin Name</label>
+            <input type="text" id="mInitUserName" value="${escapeHtml(defaultName)}" placeholder="Admin Name" />
+          </div>
+          <div class="form-group">
+            <label for="mInitUserEmail">Admin Email</label>
+            <input type="email" id="mInitUserEmail" value="${escapeHtml(defaultEmail)}" placeholder="admin@acme.com" />
+          </div>
         </div>
       ` : '';
 
       modalBody.innerHTML = `
         <div class="form-group">
-          <label>Organization ID</label>
-          <input type="text" id="mID" value="${record?.id || ''}" ${record ? 'readonly' : ''} placeholder="org_acme" />
+          <label for="mID">Organization ID</label>
+          <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || '')}" ${record ? 'readonly' : ''} placeholder="acme" />
         </div>
-        <div class="form-group">
-          <label>Organization Name</label>
-          <input type="text" id="mName" value="${record?.name || ''}" placeholder="Acme Corporation" />
-        </div>
-        <div class="form-group">
-          <label>Primary Domain</label>
-          <input type="text" id="mDomain" value="${record?.domain || ''}" placeholder="acme.com" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mName">Organization Name</label>
+            <input type="text" id="mName" value="${escapeHtml(record?.name || '')}" placeholder="Acme Corporation" />
+          </div>
+          <div class="form-group">
+            <label for="mDomain">Primary Domain</label>
+            <input type="text" id="mDomain" class="mono-input" value="${escapeHtml(record?.domain || '')}" placeholder="acme.com" />
+          </div>
         </div>
         ${initialUserFields}
       `;
     } else if (type === 'app') {
+      const isPublic = Boolean(record?.public);
       modalBody.innerHTML = `
-        <div class="form-group">
-          <label>Application ID / Client ID</label>
-          <input type="text" id="mID" value="${record?.id || ''}" ${record ? 'readonly' : ''} />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mID">Client ID</label>
+            <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || '')}" ${record ? 'readonly' : ''} placeholder="web_portal" />
+          </div>
+          <div class="form-group">
+            <label for="mName">Application Name</label>
+            <input type="text" id="mName" value="${escapeHtml(record?.name || '')}" placeholder="Web Portal" />
+          </div>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 700; font-size: 0.83rem;">Public PKCE Client (SPA / Mobile)</div>
+            <div style="font-size: 0.75rem; color: var(--ink-muted);">Requires S256 PKCE instead of a client secret</div>
+          </div>
+          <input type="checkbox" id="mPublic" ${isPublic ? 'checked' : ''} />
         </div>
         <div class="form-group">
-          <label>App Name</label>
-          <input type="text" id="mName" value="${record?.name || ''}" />
+          <label for="mSecret">Client Secret (leave blank for PKCE public clients)</label>
+          <input type="text" id="mSecret" class="mono-input" value="${escapeHtml(record?.client_secret || '')}" placeholder="Optional for public PKCE clients" />
         </div>
         <div class="form-group">
-          <label>Client Secret</label>
-          <input type="text" id="mSecret" value="${record?.client_secret || ''}" />
+          <label for="mRedirects">Exact Redirect URIs (comma separated)</label>
+          <input type="text" id="mRedirects" class="mono-input" value="${escapeHtml((record?.redirect_uris || []).join(', '))}" placeholder="https://app.acme.com/callback" />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mAllowedOrigins">CORS Allowed Origins</label>
+            <input type="text" id="mAllowedOrigins" class="mono-input" value="${escapeHtml((record?.allowed_origins || []).join(', '))}" placeholder="https://app.acme.com" />
+          </div>
+          <div class="form-group">
+            <label for="mAudiences">Token Audiences</label>
+            <input type="text" id="mAudiences" class="mono-input" value="${escapeHtml((record?.audiences || []).join(', '))}" placeholder="api.acme.com" />
+          </div>
         </div>
         <div class="form-group">
-          <label>Redirect URIs (comma separated)</label>
-          <input type="text" id="mRedirects" value="${(record?.redirect_uris || []).join(', ')}" />
+          <label for="mAllowedIdps">Allowed Upstream IdP IDs (comma separated)</label>
+          <input type="text" id="mAllowedIdps" class="mono-input" value="${escapeHtml((record?.allowed_idps || []).join(', '))}" placeholder="google, github" />
         </div>
       `;
     } else if (type === 'idp') {
       const isNew = !record;
+      const presetVal = record?.preset || (['google', 'github', 'microsoft', 'facebook', 'instagram', 'mock'].includes(record?.id) ? record.id : (record?.type === 'mock' ? 'mock' : 'custom'));
+      const cm = record?.claim_mapping || {};
       modalBody.innerHTML = `
-        <div class="form-group">
-          <label>Provider</label>
-          <select id="mType">
-            <option value="google" ${(record?.id === 'google' || record?.type === 'oidc') ? 'selected' : ''}>Google (OIDC)</option>
-            <option value="github" ${(record?.id === 'github' || record?.type === 'oauth2') ? 'selected' : ''}>GitHub (OAuth2)</option>
-            <option value="mock" ${record?.type === 'mock' ? 'selected' : ''}>Mock (Developer Testing)</option>
-          </select>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mType">Provider Preset</label>
+            <select id="mType">
+              <option value="google" ${presetVal === 'google' ? 'selected' : ''}>Google (OIDC Preset)</option>
+              <option value="github" ${presetVal === 'github' ? 'selected' : ''}>GitHub (OAuth2 Preset)</option>
+              <option value="microsoft" ${presetVal === 'microsoft' ? 'selected' : ''}>Microsoft Entra (OIDC Preset)</option>
+              <option value="facebook" ${presetVal === 'facebook' ? 'selected' : ''}>Facebook (OAuth2 Preset)</option>
+              <option value="instagram" ${presetVal === 'instagram' ? 'selected' : ''}>Instagram (OAuth2 Preset)</option>
+              <option value="custom" ${presetVal === 'custom' ? 'selected' : ''}>Custom OIDC / OAuth2</option>
+              <option value="mock" ${presetVal === 'mock' ? 'selected' : ''}>Mock (Local Testing)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="mID">IDP ID</label>
+            <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || 'google')}" ${!isNew ? 'readonly' : ''} placeholder="google or okta_corp" />
+          </div>
         </div>
-        ${!isNew ? `<div class="form-group"><label>IDP ID</label><input type="text" id="mID" value="${record?.id || ''}" readonly /></div>` : ''}
         <div class="form-group">
-          <label>Display Name</label>
-          <input type="text" id="mName" value="${record?.name || ''}" placeholder="e.g. Google Workspace" />
+          <label for="mName">Display Name</label>
+          <input type="text" id="mName" value="${escapeHtml(record?.name || 'Google Workspace')}" placeholder="e.g. Google Workspace" />
         </div>
-        <div class="form-group">
-          <label>Client ID</label>
-          <input type="text" id="mClientID" value="${record?.client_id || ''}" placeholder="OAuth Client ID" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mClientID">OAuth Client ID</label>
+            <input type="text" id="mClientID" class="mono-input" value="${escapeHtml(record?.client_id || '')}" placeholder="Client ID" />
+          </div>
+          <div class="form-group">
+            <label for="mClientSecret">OAuth Client Secret</label>
+            <input type="password" id="mClientSecret" class="mono-input" value="${escapeHtml(record?.client_secret || '')}" placeholder="Leave blank to keep existing" />
+          </div>
         </div>
-        <div class="form-group">
-          <label>Client Secret</label>
-          <input type="password" id="mClientSecret" value="${record?.client_secret || ''}" placeholder="OAuth Client Secret (leave blank to keep existing)" />
-        </div>
+        <details class="advanced-panel" ${presetVal === 'custom' ? 'open' : ''}>
+          <summary>Custom Endpoints &amp; Declarative Claim Mapping (optional for presets)</summary>
+          <div class="form-group">
+            <label for="mAuthURL">Authorize URL</label>
+            <input type="url" id="mAuthURL" class="mono-input" value="${escapeHtml(record?.authorize_url || '')}" placeholder="https://idp.example.com/oauth2/authorize" />
+          </div>
+          <div class="form-group">
+            <label for="mTokenURL">Token URL</label>
+            <input type="url" id="mTokenURL" class="mono-input" value="${escapeHtml(record?.token_url || '')}" placeholder="https://idp.example.com/oauth2/token" />
+          </div>
+          <div class="form-group">
+            <label for="mUserInfoURL">UserInfo URL</label>
+            <input type="url" id="mUserInfoURL" class="mono-input" value="${escapeHtml(record?.user_info_url || '')}" placeholder="https://idp.example.com/oauth2/userinfo" />
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="mMapSubject">Subject Field</label>
+              <input type="text" id="mMapSubject" class="mono-input" value="${escapeHtml(cm.subject || '')}" placeholder="sub or data.id" />
+            </div>
+            <div class="form-group">
+              <label for="mMapEmail">Email Field</label>
+              <input type="text" id="mMapEmail" class="mono-input" value="${escapeHtml(cm.email || '')}" placeholder="email" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="mMapName">Name Field</label>
+              <input type="text" id="mMapName" class="mono-input" value="${escapeHtml(cm.name || '')}" placeholder="name" />
+            </div>
+            <div class="form-group">
+              <label for="mMapGroups">Groups Field</label>
+              <input type="text" id="mMapGroups" class="mono-input" value="${escapeHtml(cm.groups || '')}" placeholder="groups" />
+            </div>
+          </div>
+        </details>
       `;
-      // Auto-sync the hidden ID for new records based on selected provider
+
       if (isNew) {
+        const presetNames = {
+          google: ['google', 'Google Workspace'],
+          github: ['github', 'GitHub'],
+          microsoft: ['microsoft', 'Microsoft Entra ID'],
+          facebook: ['facebook', 'Facebook'],
+          instagram: ['instagram', 'Instagram'],
+          mock: ['mock_idp', 'Mock Developer IdP'],
+          custom: ['custom_oidc', 'Custom OIDC Provider']
+        };
         document.getElementById('mType').addEventListener('change', (e) => {
-          const sel = e.target.value;
-          const nameInput = document.getElementById('mName');
-          if (sel === 'google' && !nameInput.value) nameInput.value = 'Google';
-          else if (sel === 'github' && !nameInput.value) nameInput.value = 'GitHub';
-          else if (sel === 'mock' && !nameInput.value) nameInput.value = 'Mock IDP';
+          const pair = presetNames[e.target.value];
+          if (pair) {
+            document.getElementById('mID').value = pair[0];
+            document.getElementById('mName').value = pair[1];
+          }
         });
-        // Set defaults for name on open
-        const initialSel = document.getElementById('mType').value;
-        const nameInput = document.getElementById('mName');
-        if (!nameInput.value) {
-          if (initialSel === 'google') nameInput.value = 'Google';
-          else if (initialSel === 'github') nameInput.value = 'GitHub';
-          else if (initialSel === 'mock') nameInput.value = 'Mock IDP';
-        }
       }
     } else if (type === 'workload') {
+      const orgID = organizationSelect.value || 'default';
       modalBody.innerHTML = `
-        <div class="form-group">
-          <label>Workload ID</label>
-          <input type="text" id="mID" value="${record?.id || ''}" ${record ? 'readonly' : ''} />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mID">Workload ID</label>
+            <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || '')}" ${record ? 'readonly' : ''} placeholder="payment_service" />
+          </div>
+          <div class="form-group">
+            <label for="mName">Workload Name</label>
+            <input type="text" id="mName" value="${escapeHtml(record?.name || '')}" placeholder="Payment Processing Service" />
+          </div>
         </div>
         <div class="form-group">
-          <label>Workload Name</label>
-          <input type="text" id="mName" value="${record?.name || ''}" />
+          <label for="mSPIFFEID">SPIFFE ID URI</label>
+          <input type="text" id="mSPIFFEID" class="mono-input" value="${escapeHtml(record?.spiffe_id || '')}" placeholder="spiffe://authpole.local/ns/${escapeHtml(orgID)}/sa/payment-service" />
         </div>
         <div class="form-group">
-          <label>SPIFFE ID URI</label>
-          <input type="text" id="mSPIFFEID" value="${record?.spiffe_id || ''}" placeholder="spiffe://authpole.local/ns/default/sa/workload-name" />
+          <label for="mFingerprint">mTLS Client Cert SHA-256 Fingerprint (required for SVID issuance)</label>
+          <input type="text" id="mFingerprint" class="mono-input" value="${escapeHtml(record?.cert_fingerprint || '')}" placeholder="64-character hex SHA-256 digest" />
         </div>
-        <div class="form-group">
-          <label>Allowed Scopes (comma separated)</label>
-          <input type="text" id="mScopes" value="${(record?.allowed_scopes || []).join(', ')}" />
-        </div>
-        <div class="form-group">
-          <label>Long-Expiry Cert SHA-256 Fingerprint</label>
-          <input type="text" id="mFingerprint" value="${record?.cert_fingerprint || ''}" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mScopes">Allowed Scopes (comma separated)</label>
+            <input type="text" id="mScopes" class="mono-input" value="${escapeHtml((record?.allowed_scopes || []).join(', '))}" placeholder="read:transactions, write:payments" />
+          </div>
+          <div class="form-group">
+            <label for="mWorkloadAudiences">Allowed Audiences (comma separated)</label>
+            <input type="text" id="mWorkloadAudiences" class="mono-input" value="${escapeHtml((record?.allowed_audiences || []).join(', '))}" placeholder="spiffe://authpole.local/ns/${escapeHtml(orgID)}" />
+          </div>
         </div>
       `;
     } else if (type === 'user') {
@@ -676,39 +1297,41 @@ document.addEventListener('DOMContentLoaded', () => {
       const assignedRoles = record?.role_ids || [];
       const assignedTeams = record?.team_ids || [];
 
-      const rolesHTML = (availableRoles || []).map(r => `
+      const rolesHTML = (availableRoles || []).map((r) => `
         <label class="checkbox-label">
-          <input type="checkbox" name="mUserRoles" value="${r.id}" ${assignedRoles.includes(r.id) ? 'checked' : ''} />
-          <span><strong>${r.name}</strong> <span class="code-inline" style="font-size:0.75rem">${r.id}</span></span>
+          <input type="checkbox" name="mUserRoles" value="${escapeHtml(r.id)}" ${assignedRoles.includes(r.id) ? 'checked' : ''} />
+          <span><strong>${escapeHtml(r.name)}</strong> <span class="code-inline">${escapeHtml(r.id)}</span></span>
         </label>
-      `).join('') || '<div style="font-size:0.8rem; color:var(--text-muted);">No roles available. Create a role first.</div>';
+      `).join('') || '<div style="font-size:0.8rem; color:var(--ink-muted);">No roles available.</div>';
 
-      const teamsHTML = (availableTeams || []).map(t => `
+      const teamsHTML = (availableTeams || []).map((t) => `
         <label class="checkbox-label">
-          <input type="checkbox" name="mUserTeams" value="${t.id}" ${assignedTeams.includes(t.id) ? 'checked' : ''} />
-          <span><strong>${t.name}</strong> <span class="code-inline" style="font-size:0.75rem">${t.id}</span></span>
+          <input type="checkbox" name="mUserTeams" value="${escapeHtml(t.id)}" ${assignedTeams.includes(t.id) ? 'checked' : ''} />
+          <span><strong>${escapeHtml(t.name)}</strong> <span class="code-inline">${escapeHtml(t.id)}</span></span>
         </label>
-      `).join('') || '<div style="font-size:0.8rem; color:var(--text-muted);">No teams available. Create a team first.</div>';
+      `).join('') || '<div style="font-size:0.8rem; color:var(--ink-muted);">No teams available.</div>';
 
       modalBody.innerHTML = `
-        <div class="form-group">
-          <label>User ID</label>
-          <input type="text" id="mID" value="${record?.id || ''}" ${record ? 'readonly' : ''} placeholder="usr_12345" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mID">User ID</label>
+            <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || '')}" ${record ? 'readonly' : ''} placeholder="usr_12345" />
+          </div>
+          <div class="form-group">
+            <label for="mName">Full Name</label>
+            <input type="text" id="mName" value="${escapeHtml(record?.name || '')}" placeholder="Alex Engineer" />
+          </div>
         </div>
         <div class="form-group">
-          <label>Full Name</label>
-          <input type="text" id="mName" value="${record?.name || ''}" placeholder="Alex Developer" />
+          <label for="mEmail">Email Address</label>
+          <input type="email" id="mEmail" value="${escapeHtml(record?.email || '')}" placeholder="alex@acme.com" />
         </div>
         <div class="form-group">
-          <label>Email Address</label>
-          <input type="email" id="mEmail" value="${record?.email || ''}" placeholder="alex@example.com" />
-        </div>
-        <div class="form-group">
-          <label>Select Roles</label>
+          <label>Assigned Roles</label>
           <div class="select-list-box">${rolesHTML}</div>
         </div>
         <div class="form-group">
-          <label>Select Teams</label>
+          <label>Teams</label>
           <div class="select-list-box">${teamsHTML}</div>
         </div>
       `;
@@ -716,48 +1339,52 @@ document.addEventListener('DOMContentLoaded', () => {
       const { data: availableRoles } = await api.getRoles();
       const assignedRoles = record?.role_ids || [];
 
-      const rolesHTML = (availableRoles || []).map(r => `
+      const rolesHTML = (availableRoles || []).map((r) => `
         <label class="checkbox-label">
-          <input type="checkbox" name="mTeamRoles" value="${r.id}" ${assignedRoles.includes(r.id) ? 'checked' : ''} />
-          <span><strong>${r.name}</strong> <span class="code-inline" style="font-size:0.75rem">${r.id}</span></span>
+          <input type="checkbox" name="mTeamRoles" value="${escapeHtml(r.id)}" ${assignedRoles.includes(r.id) ? 'checked' : ''} />
+          <span><strong>${escapeHtml(r.name)}</strong> <span class="code-inline">${escapeHtml(r.id)}</span></span>
         </label>
-      `).join('') || '<div style="font-size:0.8rem; color:var(--text-muted);">No roles available. Create a role first.</div>';
+      `).join('') || '<div style="font-size:0.8rem; color:var(--ink-muted);">No roles available.</div>';
 
       modalBody.innerHTML = `
-        <div class="form-group">
-          <label>Team ID</label>
-          <input type="text" id="mID" value="${record?.id || ''}" ${record ? 'readonly' : ''} placeholder="team_eng" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mID">Team ID</label>
+            <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || '')}" ${record ? 'readonly' : ''} placeholder="team_platform" />
+          </div>
+          <div class="form-group">
+            <label for="mName">Team Name</label>
+            <input type="text" id="mName" value="${escapeHtml(record?.name || '')}" placeholder="Platform Engineering" />
+          </div>
         </div>
         <div class="form-group">
-          <label>Team Name</label>
-          <input type="text" id="mName" value="${record?.name || ''}" placeholder="Engineering Team" />
+          <label for="mDescription">Description</label>
+          <input type="text" id="mDescription" value="${escapeHtml(record?.description || '')}" placeholder="Core identity & infrastructure maintainers" />
         </div>
         <div class="form-group">
-          <label>Description</label>
-          <input type="text" id="mDescription" value="${record?.description || ''}" placeholder="Core backend engineering team" />
-        </div>
-        <div class="form-group">
-          <label>Select Team Roles</label>
+          <label>Team Roles</label>
           <div class="select-list-box">${rolesHTML}</div>
         </div>
       `;
     } else if (type === 'role') {
       modalBody.innerHTML = `
-        <div class="form-group">
-          <label>Role ID</label>
-          <input type="text" id="mID" value="${record?.id || ''}" ${record ? 'readonly' : ''} placeholder="role_admin" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mID">Role ID</label>
+            <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || '')}" ${record ? 'readonly' : ''} placeholder="role_admin" />
+          </div>
+          <div class="form-group">
+            <label for="mName">Role Name</label>
+            <input type="text" id="mName" value="${escapeHtml(record?.name || '')}" placeholder="Super Administrator" />
+          </div>
         </div>
         <div class="form-group">
-          <label>Role Name</label>
-          <input type="text" id="mName" value="${record?.name || ''}" placeholder="Super Administrator" />
+          <label for="mDescription">Description</label>
+          <input type="text" id="mDescription" value="${escapeHtml(record?.description || '')}" placeholder="Full control over org resources" />
         </div>
         <div class="form-group">
-          <label>Description</label>
-          <input type="text" id="mDescription" value="${record?.description || ''}" placeholder="Full admin privileges across all resources" />
-        </div>
-        <div class="form-group">
-          <label>Permissions (comma separated)</label>
-          <input type="text" id="mPermissions" value="${(record?.permissions || []).join(', ')}" placeholder="organizations:write, apps:write, keys:write" />
+          <label for="mPermissions">Permissions (comma separated)</label>
+          <input type="text" id="mPermissions" class="mono-input" value="${escapeHtml((record?.permissions || []).join(', '))}" placeholder="organization:write, app:manage, idp:manage, keys:manage" />
         </div>
       `;
     }
@@ -766,7 +1393,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function openCreateModal() {
-    if (currentTab === 'organizations' || currentTab === 'tenants') openEditModal('organization', null);
+    if (currentTab === 'overview' || currentTab === 'organizations' || currentTab === 'tenants') openEditModal('organization', null);
     else if (currentTab === 'apps') openEditModal('app', null);
     else if (currentTab === 'idps') openEditModal('idp', null);
     else if (currentTab === 'workloads') openEditModal('workload', null);
@@ -784,6 +1411,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function showCASConflictModal() {
     casConflictOverlay.classList.remove('hidden');
+  }
+
+  function splitCSV(val) {
+    return String(val || '').split(',').map((s) => s.trim()).filter(Boolean);
   }
 
   async function handleSaveRecord() {
@@ -809,11 +1440,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         await api.saveOrganization(orgData, expectedVersion);
       } else if (type === 'invite_user') {
-        const selectedRoles = Array.from(document.querySelectorAll('input[name="mUserRoles"]:checked')).map(cb => cb.value);
+        const selectedRoles = Array.from(document.querySelectorAll('input[name="mUserRoles"]:checked')).map((cb) => cb.value);
         const email = document.getElementById('mEmail').value.trim();
         const name = document.getElementById('mName').value.trim();
         if (!email) {
-          alert('Email address is required to invite user.');
+          showToast('Email address is required to invite a user.', 'error');
           return;
         }
         await api.inviteUser({ email, name, role_ids: selectedRoles });
@@ -822,22 +1453,44 @@ document.addEventListener('DOMContentLoaded', () => {
           id: document.getElementById('mID').value.trim(),
           client_id: document.getElementById('mID').value.trim(),
           name: document.getElementById('mName').value.trim(),
+          public: Boolean(document.getElementById('mPublic').checked),
           client_secret: document.getElementById('mSecret').value.trim(),
-          redirect_uris: document.getElementById('mRedirects').value.split(',').map(s => s.trim()).filter(Boolean),
+          redirect_uris: splitCSV(document.getElementById('mRedirects').value),
+          allowed_origins: splitCSV(document.getElementById('mAllowedOrigins').value),
+          audiences: splitCSV(document.getElementById('mAudiences').value),
+          allowed_idps: splitCSV(document.getElementById('mAllowedIdps').value),
+          scopes: record?.scopes || ['openid', 'profile', 'email'],
           version: expectedVersion
         };
         await api.saveApp(appData, expectedVersion);
       } else if (type === 'idp') {
         const providerSel = document.getElementById('mType').value;
-        const providerTypeMap = { google: 'oidc', github: 'oauth2', mock: 'mock' };
-        const providerIdMap = { google: 'google', github: 'github', mock: document.getElementById('mID')?.value.trim() || 'mock_idp' };
+        const providerTypeMap = {
+          google: 'oidc',
+          microsoft: 'oidc',
+          github: 'oauth2',
+          facebook: 'oauth2',
+          instagram: 'oauth2',
+          mock: 'mock',
+          custom: 'oidc'
+        };
         const idpData = {
-          id: providerIdMap[providerSel] || providerSel,
+          id: document.getElementById('mID').value.trim() || providerSel,
           name: document.getElementById('mName').value.trim() || providerSel,
-          type: providerTypeMap[providerSel] || providerSel,
+          type: providerTypeMap[providerSel] || 'oidc',
+          preset: ['google', 'github', 'microsoft', 'facebook', 'instagram'].includes(providerSel) ? providerSel : '',
           client_id: document.getElementById('mClientID').value.trim(),
-          client_secret: document.getElementById('mClientSecret')?.value.trim() || '',
-          enabled: true,
+          client_secret: document.getElementById('mClientSecret').value.trim(),
+          authorize_url: document.getElementById('mAuthURL').value.trim(),
+          token_url: document.getElementById('mTokenURL').value.trim(),
+          user_info_url: document.getElementById('mUserInfoURL').value.trim(),
+          claim_mapping: {
+            subject: document.getElementById('mMapSubject').value.trim(),
+            email: document.getElementById('mMapEmail').value.trim(),
+            name: document.getElementById('mMapName').value.trim(),
+            groups: document.getElementById('mMapGroups').value.trim()
+          },
+          enabled: record ? record.enabled : true,
           version: expectedVersion
         };
         if (!idpData.client_secret) delete idpData.client_secret;
@@ -847,16 +1500,16 @@ document.addEventListener('DOMContentLoaded', () => {
           id: document.getElementById('mID').value.trim(),
           name: document.getElementById('mName').value.trim(),
           spiffe_id: document.getElementById('mSPIFFEID').value.trim(),
-          allowed_scopes: document.getElementById('mScopes').value.split(',').map(s => s.trim()).filter(Boolean),
           cert_fingerprint: document.getElementById('mFingerprint').value.trim(),
+          allowed_scopes: splitCSV(document.getElementById('mScopes').value),
+          allowed_audiences: splitCSV(document.getElementById('mWorkloadAudiences').value),
           active: true,
           version: expectedVersion
         };
         await api.saveWorkload(workloadData, expectedVersion);
       } else if (type === 'user') {
-        const selectedRoles = Array.from(document.querySelectorAll('input[name="mUserRoles"]:checked')).map(cb => cb.value);
-        const selectedTeams = Array.from(document.querySelectorAll('input[name="mUserTeams"]:checked')).map(cb => cb.value);
-
+        const selectedRoles = Array.from(document.querySelectorAll('input[name="mUserRoles"]:checked')).map((cb) => cb.value);
+        const selectedTeams = Array.from(document.querySelectorAll('input[name="mUserTeams"]:checked')).map((cb) => cb.value);
         const userData = {
           id: document.getElementById('mID').value.trim(),
           name: document.getElementById('mName').value.trim(),
@@ -868,8 +1521,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
         await api.saveUser(userData, expectedVersion);
       } else if (type === 'team') {
-        const selectedRoles = Array.from(document.querySelectorAll('input[name="mTeamRoles"]:checked')).map(cb => cb.value);
-
+        const selectedRoles = Array.from(document.querySelectorAll('input[name="mTeamRoles"]:checked')).map((cb) => cb.value);
         const teamData = {
           id: document.getElementById('mID').value.trim(),
           name: document.getElementById('mName').value.trim(),
@@ -883,21 +1535,23 @@ document.addEventListener('DOMContentLoaded', () => {
           id: document.getElementById('mID').value.trim(),
           name: document.getElementById('mName').value.trim(),
           description: document.getElementById('mDescription').value.trim(),
-          permissions: document.getElementById('mPermissions').value.split(',').map(s => s.trim()).filter(Boolean),
+          permissions: splitCSV(document.getElementById('mPermissions').value),
           version: expectedVersion
         };
         await api.saveRole(roleData, expectedVersion);
       }
 
       closeModal();
+      showToast('Saved changes successfully', 'success');
       loadCurrentTabData();
     } catch (err) {
       if (!err.message || !err.message.includes('cas_conflict')) {
-        alert(`Error saving record: ${err.message}`);
+        showToast(`Save failed: ${err.message}`, 'error');
       }
     }
   }
 
   // Initial boot
-  switchTab('organizations');
+  requireAuthentication();
+  switchTab('overview');
 });
