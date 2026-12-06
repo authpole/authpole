@@ -264,3 +264,37 @@ func TestTokenEndpointIsNotWildcardCORS(t *testing.T) {
 		t.Fatalf("token endpoint granted CORS to an unregistered origin: %q", got)
 	}
 }
+
+// TestAdminAPICORSPreflight ensures decoupled Admin Console origins (like
+// authpole-admin.swii.sh or localhost:3000) receive CORS headers on OPTIONS
+// preflights for /api/v1/* endpoints, including X-Expected-Audience.
+func TestAdminAPICORSPreflight(t *testing.T) {
+	provider := newProvider(t)
+
+	server := httptest.NewServer(provider.Handler())
+	t.Cleanup(server.Close)
+
+	for _, path := range []string{"/api/v1/organizations", "/api/v1/apps", "/api/v1/auth/validate"} {
+		req, err := http.NewRequest(http.MethodOptions, server.URL+path, nil)
+		if err != nil {
+			t.Fatalf("request build failed: %v", err)
+		}
+		req.Host = "acme.example.test"
+		req.Header.Set("Origin", "https://authpole-admin.swii.sh")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		req.Header.Set("Access-Control-Request-Headers", "Authorization, X-Organization-ID, X-Expected-Audience")
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("preflight %s failed: %v", path, err)
+		}
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+			t.Errorf("%s preflight status = %d, want 204 or 200", path, resp.StatusCode)
+		}
+		if got := resp.Header.Get("Access-Control-Allow-Origin"); got == "" {
+			t.Errorf("%s preflight missing Access-Control-Allow-Origin", path)
+		}
+	}
+}

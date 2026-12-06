@@ -226,7 +226,12 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Headers",
 		"Content-Type, Authorization, X-Expected-Version, X-Organization-ID, X-Tenant-ID, X-Admin-Token, X-App-ID, X-Expected-Audience")
 
-	if publicReadPaths[r.URL.Path] || strings.HasSuffix(r.URL.Path, "/.well-known/jwks.json") || strings.HasSuffix(r.URL.Path, "/.well-known/openid-configuration") {
+	if publicReadPaths[r.URL.Path] ||
+		strings.HasSuffix(r.URL.Path, "/.well-known/jwks.json") ||
+		strings.HasSuffix(r.URL.Path, "/.well-known/openid-configuration") ||
+		strings.HasSuffix(r.URL.Path, "/.well-known/spiffe/bundle") ||
+		strings.HasSuffix(r.URL.Path, "/.well-known/spiffe-bundle.json") ||
+		strings.HasPrefix(r.URL.Path, "/api/v1/") {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		return
 	}
@@ -257,6 +262,16 @@ func (s *Server) originAllowed(r *http.Request, origin string) bool {
 	}
 	if orgID == "" {
 		orgID = r.FormValue("organization")
+	}
+	if orgID == "" {
+		if pathOrg, _, ok := parseOrgSubpath(r.URL.Path); ok {
+			orgID = pathOrg
+		}
+	}
+	if orgID == "" && r.Method == http.MethodOptions {
+		// Browsers omit custom headers and form bodies on CORS preflight OPTIONS,
+		// so check the default organization's registered app origins (e.g. admin_console).
+		orgID = "default"
 	}
 	if orgID == "" {
 		return false

@@ -58,9 +58,10 @@ run-local:
 	@echo "🚀 Starting local stack (Authpole + MinIO + Standalone Admin UI)..."
 	docker-compose up --build -d
 	@echo "====================================================="
-	@echo "⚡ Authpole Server:      http://localhost:8080"
-	@echo "🖥️ Standalone Admin UI:  http://localhost:3000"
-	@echo "🪣 MinIO S3 Console:    http://localhost:9001 (minioadmin / minioadmin)"
+	@echo "Auth Pole Server:        http://localhost:8080"
+	@echo "Auth Pole Console:       http://localhost:3000"
+	@echo "Auth Pole Product Site:  http://localhost:3001"
+	@echo "MinIO S3 Console:        http://localhost:9001 (minioadmin / minioadmin)"
 	@echo "====================================================="
 
 ## stop-local: Stop local docker-compose stack

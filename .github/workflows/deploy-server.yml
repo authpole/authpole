@@ -1,0 +1,92 @@
+name: Deploy Server
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "authpole.go"
+      - "cmd/**"
+      - "pkg/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/deploy-server.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  S3_BUCKET: ${{ vars.S3_BUCKET || 'authpole-production-storage' }}
+  ASG_NAME: ${{ vars.ASG_NAME || 'authpole-asg' }}
+  WARMUP_SECONDS: ${{ vars.WARMUP_SECONDS || '15' }}
+
+jobs:
+  deploy:
+    name: Build & Deploy Auth Pole Server (S3 + ASG Refresh)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Cross-compile Linux amd64 binary
+        run: |
+          mkdir -p bin
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/authpole-linux ./cmd/server
+          ls -lh bin/authpole-linux
+
+      - name: Configure AWS credentials (OIDC)
+        if: ${{ secrets.AWS_ROLE_ARN != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure AWS credentials (Access Keys)
+        if: ${{ secrets.AWS_ROLE_ARN == '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload Linux binary to S3
+        run: |
+          aws s3 cp bin/authpole-linux \
+            "s3://${S3_BUCKET}/bin/authpole-linux" \
+            --region "${AWS_REGION}"
+
+      - name: Trigger Auto Scaling Group rolling instance refresh
+        run: |
+          aws autoscaling cancel-instance-refresh \
+            --auto-scaling-group-name "${ASG_NAME}" \
+            --region "${AWS_REGION}" 2>/dev/null || true
+
+          for i in $(seq 1 30); do
+            STATUS=$(aws autoscaling describe-instance-refreshes \
+              --auto-scaling-group-name "${ASG_NAME}" \
+              --region "${AWS_REGION}" \
+              --query "InstanceRefreshes[0].Status" \
+              --output text 2>/dev/null || echo "None")
+            if [ "$STATUS" != "InProgress" ] && [ "$STATUS" != "Cancelling" ]; then
+              break
+            fi
+            echo "Waiting for active refresh status '${STATUS}' to clear (attempt ${i}/30)..."
+            sleep 2
+          done
+
+          aws autoscaling start-instance-refresh \
+            --auto-scaling-group-name "${ASG_NAME}" \
+            --region "${AWS_REGION}" \
+            --preferences "{\"MinHealthyPercentage\": 50, \"InstanceWarmup\": ${WARMUP_SECONDS}}"

@@ -1,0 +1,71 @@
+name: Deploy Admin Console
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "web/admin/**"
+      - ".github/workflows/deploy-admin.yml"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-admin
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  ADMIN_S3_BUCKET: ${{ vars.ADMIN_S3_BUCKET || 'authpole-admin.swii.sh' }}
+  CLOUDFRONT_ID: ${{ vars.CLOUDFRONT_ID || 'E36APV6PTPMVQK' }}
+
+jobs:
+  deploy:
+    name: Sync Admin Console to S3 & Invalidate CloudFront
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate Admin Console JS syntax
+        run: |
+          node --check web/admin/js/api.js
+          node --check web/admin/js/app.js
+
+      - name: Configure AWS credentials (OIDC)
+        if: ${{ secrets.AWS_ROLE_ARN != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure AWS credentials (Access Keys)
+        if: ${{ secrets.AWS_ROLE_ARN == '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sync web/admin to S3
+        run: |
+          aws s3 sync web/admin/ "s3://${ADMIN_S3_BUCKET}/" \
+            --region "${AWS_REGION}" \
+            --delete \
+            --cache-control "no-cache, no-store, must-revalidate"
+
+      - name: Invalidate CloudFront cache
+        if: ${{ env.CLOUDFRONT_ID != '' }}
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "${CLOUDFRONT_ID}" \
+            --paths "/*" \
+            --query 'Invalidation.{ID:Id,Status:Status}' \
+            --output table

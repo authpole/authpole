@@ -3,34 +3,133 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Authpole Admin Console - OIDC Callback</title>
+  <title>Auth Pole Console — Completing Sign In</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #070a12; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
-    .card { background: rgba(17, 24, 39, 0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 2rem; width: 360px; text-align: center; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); }
-    h3 { color: #38bdf8; margin-top: 0; }
-    .spinner { border: 3px solid rgba(255,255,255,0.1); border-top-color: #38bdf8; border-radius: 50%; width: 36px; height: 36px; animation: spin 1s linear infinite; margin: 1.5rem auto; }
+    :root {
+      --bg: #f8f8f5;
+      --surface: #ffffff;
+      --ink: #111418;
+      --muted: #525d6b;
+      --accent: #0f5257;
+      --border: rgba(17, 20, 24, 0.12);
+      --err: #b91c1c;
+      --err-bg: #fef2f2;
+      --err-border: #fecaca;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 32px;
+      width: 100%;
+      max-width: 400px;
+      text-align: center;
+      box-shadow: 0 12px 28px -12px rgba(17, 20, 24, 0.12);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 800;
+      font-size: 0.98rem;
+      letter-spacing: -0.025em;
+      margin-bottom: 18px;
+    }
+    h1 {
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 6px;
+    }
+    .status {
+      font-size: 0.87rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .spinner {
+      width: 32px;
+      height: 32px;
+      border: 2.5px solid rgba(15, 82, 87, 0.16);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+      margin: 20px auto;
+    }
     @keyframes spin { to { transform: rotate(360deg); } }
-    .error { color: #f43f5e; font-size: 0.9rem; margin-top: 1rem; }
+    .error {
+      display: none;
+      margin-top: 16px;
+      padding: 10px 12px;
+      background: var(--err-bg);
+      border: 1px solid var(--err-border);
+      color: var(--err);
+      border-radius: 6px;
+      font-size: 0.82rem;
+      text-align: left;
+    }
+    .back-link {
+      display: none;
+      margin-top: 16px;
+      padding: 9px 14px;
+      background: var(--accent);
+      color: #ffffff;
+      text-decoration: none;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
   </style>
 </head>
 <body>
   <div class="card">
-    <h3>⚡ Completing Admin OIDC Sign In</h3>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#0F5257"/>
+        <rect x="14.25" y="9" width="3.5" height="16.5" rx="1.2" fill="#FFFFFF"/>
+        <circle cx="16" cy="8.5" r="2.75" fill="#79D4DA"/>
+        <path d="M10.2 12.2a7 7 0 0 0 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+        <path d="M21.8 12.2a7 7 0 0 1 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span>Auth Pole</span>
+    </div>
+    <h1>Completing Sign In</h1>
     <div id="spinner" class="spinner"></div>
-    <p id="statusMsg" style="font-size: 0.85rem; color: #94a3b8;">Exchanging authorization code for OIDC admin tokens...</p>
+    <p id="statusMsg" class="status">Exchanging authorization code for OIDC console tokens...</p>
     <div id="errorBox" class="error"></div>
+    <a id="backLink" href="index.html" class="back-link">Return to Console</a>
   </div>
 
   <script>
     async function processCallback() {
       const urlParams = new URLSearchParams(window.location.search);
       const code = urlParams.get('code');
-      const tenant = urlParams.get('tenant') || 'default';
+      const tenant = urlParams.get('organization') || urlParams.get('tenant') || 'default';
       const apiHost = localStorage.getItem('authpole_api_host') || 'http://localhost:8080';
 
-      if (!code) {
-        document.getElementById('errorBox').textContent = 'Error: No authorization code received.';
+      const showError = (msg) => {
         document.getElementById('spinner').style.display = 'none';
+        const box = document.getElementById('errorBox');
+        box.textContent = msg;
+        box.style.display = 'block';
+        document.getElementById('backLink').style.display = 'inline-block';
+      };
+
+      if (!code) {
+        showError('No authorization code was returned from the identity provider.');
         return;
       }
 
@@ -40,7 +139,9 @@
         formData.append('client_id', 'admin_console');
         formData.append('client_secret', 'admin_console_secret');
         formData.append('code', code);
+        formData.append('organization', tenant);
         formData.append('tenant', tenant);
+        formData.append('redirect_uri', `${window.location.origin}/callback.html`);
 
         const response = await fetch(`${apiHost.replace(/\/$/, '')}/oauth/v2/token`, {
           method: 'POST',
@@ -49,25 +150,26 @@
         });
 
         if (!response.ok) {
-          const errData = await response.json();
-          throw new Error(errData.message || 'Token exchange failed');
+          let errMsg = `Token exchange failed (HTTP ${response.status})`;
+          try {
+            const errData = await response.json();
+            if (errData.message) errMsg = errData.message;
+          } catch (_) {}
+          throw new Error(errMsg);
         }
 
         const data = await response.json();
-        
-        // Save OIDC tokens in localStorage
         localStorage.setItem('authpole_admin_token', data.access_token);
-        localStorage.setItem('authpole_id_token', data.id_token);
-        
-        document.getElementById('statusMsg').textContent = 'Authentication successful! Redirecting to Admin Console...';
-        
+        if (data.id_token) {
+          localStorage.setItem('authpole_id_token', data.id_token);
+        }
+
+        document.getElementById('statusMsg').textContent = 'Authenticated. Redirecting to the Auth Pole Console...';
         setTimeout(() => {
           window.location.href = 'index.html';
-        }, 800);
-
+        }, 500);
       } catch (err) {
-        document.getElementById('spinner').style.display = 'none';
-        document.getElementById('errorBox').textContent = `Authentication Error: ${err.message}`;
+        showError(`Authentication failed: ${err.message}`);
       }
     }
 

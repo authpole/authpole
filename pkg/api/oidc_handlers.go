@@ -325,28 +325,47 @@ func (h *OIDCHandler) MockLogin(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Auth Pole - Dev Mock Login</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Auth Pole — Developer Mock Identity Provider</title>
 <style>
-body { font-family: -apple-system, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
-.card { background: rgba(30, 41, 59, 0.8); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 2rem; width: 340px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.5); }
-h2 { font-size: 1.25rem; margin-top: 0; color: #38bdf8; }
-input { width: 100%%; padding: 0.75rem; margin: 0.5rem 0 1rem; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: #fff; box-sizing: border-box; }
-button { width: 100%%; padding: 0.75rem; background: linear-gradient(135deg, #0ea5e9, #6366f1); border: none; border-radius: 6px; color: white; font-weight: bold; cursor: pointer; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8f8f5; color: #111418; display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
+  .card { background: #ffffff; border: 1px solid rgba(17, 20, 24, 0.12); border-radius: 14px; padding: 32px; width: 100%%; max-width: 390px; box-shadow: 0 12px 28px -12px rgba(17, 20, 24, 0.12); }
+  .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 800; font-size: 0.96rem; letter-spacing: -0.025em; margin-bottom: 18px; }
+  .tag { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #0f5257; background: #e6f2f2; border: 1px solid #b6d6d7; padding: 2px 7px; border-radius: 4px; margin-bottom: 10px; }
+  h1 { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.025em; margin-bottom: 6px; }
+  p { font-size: 0.86rem; color: #525d6b; line-height: 1.5; margin-bottom: 20px; }
+  label { display: block; font-size: 0.78rem; font-weight: 600; color: #111418; margin-bottom: 5px; }
+  input { width: 100%%; padding: 9px 11px; margin-bottom: 14px; border-radius: 6px; border: 1px solid rgba(17, 20, 24, 0.18); background: #ffffff; color: #111418; font-size: 0.88rem; outline: none; }
+  input:focus { border-color: #0f5257; box-shadow: 0 0 0 3px rgba(15, 82, 87, 0.15); }
+  button { width: 100%%; padding: 10px 14px; background: #0f5257; border: none; border-radius: 6px; color: #ffffff; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+  button:hover { background: #0a3c40; }
 </style>
 </head>
 <body>
 <div class="card">
-  <h2>⚡ Auth Pole Mediator Proxy</h2>
-  <p style="font-size: 0.85rem; color: #94a3b8;">Simulating upstream identity provider authentication.</p>
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="#0F5257"/>
+      <rect x="14.25" y="9" width="3.5" height="16.5" rx="1.2" fill="#FFFFFF"/>
+      <circle cx="16" cy="8.5" r="2.75" fill="#79D4DA"/>
+      <path d="M10.2 12.2a7 7 0 0 0 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+      <path d="M21.8 12.2a7 7 0 0 1 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+    <span>Auth Pole</span>
+  </div>
+  <div><span class="tag">Local Dev Mock IdP</span></div>
+  <h1>Simulate Upstream Sign-In</h1>
+  <p>Emit test identity claims through the Auth Pole federation broker without configuring an external OIDC provider.</p>
   <form method="POST">
-    <label>Email Address</label>
-    <input type="email" name="email" placeholder="admin@example.com" required />
-    <label>Full Name</label>
-    <input type="text" name="name" placeholder="Admin Name" required />
-    <button type="submit">Complete Authentication & Return</button>
+    <label for="mockEmail">Email Address</label>
+    <input id="mockEmail" type="email" name="email" placeholder="developer@acme.com" required />
+    <label for="mockName">Full Name</label>
+    <input id="mockName" type="text" name="name" placeholder="Alex Engineer" required />
+    <button type="submit">Authenticate &amp; Return</button>
   </form>
 </div>
 </body>

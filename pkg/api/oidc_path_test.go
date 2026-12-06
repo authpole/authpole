@@ -43,7 +43,7 @@ func TestOrganizationScopedOIDCEndpoints(t *testing.T) {
 		ClientID:       "swiish_portal",
 		ClientSecret:   "portal-secret",
 		RedirectURIs:   []string{"https://portal.swii.sh/_swiish/callback"},
-		AllowedIDPs:    []string{"mock_id[118;1:3up"},
+		AllowedIDPs:    []string{"mock_idp"},
 		Scopes:         []string{"openid", "profile", "email"},
 	}
 	appBytes, _ := json.Marshal(app)

@@ -3,23 +3,34 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Auth Pole - Mediator IDP Admin Console</title>
-  <meta name="description" content="Modern high-performance mediator Identity Provider management console with S3 CAS concurrency control.">
+  <title>Auth Pole Console — Identity &amp; Workload Control Plane</title>
+  <meta name="description" content="Manage multi-tenant OIDC applications, upstream identity providers, RSA signing keys, RBAC, and SPIFFE workload identities with S3 CAS concurrency control.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/main.css">
 </head>
 <body>
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
   <div class="app-container">
-    <!-- Sidebar Navigation -->
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-icon">⚡</div>
-        <div class="brand-text">
-          <span class="brand-title">AUTH POLE</span>
-          <span class="brand-subtitle">MEDIATOR IDP CONSOLE</span>
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#0F5257"/>
+            <rect x="14.25" y="9" width="3.5" height="16.5" rx="1.2" fill="#FFFFFF"/>
+            <circle cx="16" cy="8.5" r="2.75" fill="#79D4DA"/>
+            <path d="M10.2 12.2a7 7 0 0 0 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+            <path d="M21.8 12.2a7 7 0 0 1 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <div class="brand-text">
+            <span class="brand-title">Auth Pole</span>
+            <span class="brand-subtitle">Control Plane</span>
+          </div>
         </div>
+        <a href="../site/index.html" class="site-back-link js-site-link" title="Product Overview">Site</a>
       </div>
 
       <div class="tenant-selector-card">
@@ -31,81 +42,160 @@
         </div>
       </div>
 
-      <nav class="nav-menu">
-        <a href="#organizations" class="nav-item active" data-tab="organizations">
-          <span class="nav-icon">🏢</span> Organizations
+      <nav class="nav-menu" aria-label="Console Navigation">
+        <span class="nav-group-label">Control Plane</span>
+        <a href="#overview" class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+          <span>Overview</span>
         </a>
+        <a href="#organizations" class="nav-item" data-tab="organizations">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/><path d="M9 18v.01"/></svg>
+          <span>Organizations</span>
+        </a>
+
+        <span class="nav-group-label">Federation</span>
         <a href="#apps" class="nav-item" data-tab="apps">
-          <span class="nav-icon">📱</span> Applications (SPs)
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+          <span>Applications</span>
         </a>
         <a href="#idps" class="nav-item" data-tab="idps">
-          <span class="nav-icon">🔗</span> Upstream IDPs
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+          <span>Upstream IdPs</span>
         </a>
+
+        <span class="nav-group-label">Trust &amp; Workloads</span>
         <a href="#keys" class="nav-item" data-tab="keys">
-          <span class="nav-icon">🔑</span> Signing Keys & JWKS
-        </a>
-        <a href="#rbac" class="nav-item" data-tab="rbac">
-          <span class="nav-icon">👥</span> Users, Teams & Roles
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          <span>Signing Keys &amp; JWKS</span>
         </a>
         <a href="#workloads" class="nav-item" data-tab="workloads">
-          <span class="nav-icon">🤖</span> M2M & SPIFFE Workloads
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+          <span>SPIFFE Workloads</span>
+        </a>
+
+        <span class="nav-group-label">Governance &amp; Lab</span>
+        <a href="#rbac" class="nav-item" data-tab="rbac">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Users, Teams &amp; Roles</span>
         </a>
         <a href="#simulator" class="nav-item" data-tab="simulator">
-          <span class="nav-icon">🧪</span> Auth Flow & Token Lab
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span>Auth &amp; Token Lab</span>
         </a>
       </nav>
 
       <div class="server-config-card">
-        <div class="server-status">
-          <span class="status-dot online" id="statusDot"></span>
-          <span class="status-text" id="statusText">Connected</span>
+        <div class="server-status-row">
+          <div class="server-status">
+            <span class="status-dot online" id="statusDot"></span>
+            <span id="statusText">Connected</span>
+          </div>
+          <button type="button" class="link-btn-xs" id="toggleHostEditBtn">Endpoint</button>
         </div>
-        <label for="apiHostInput" class="field-label" style="margin-top: 8px;">Auth Pole API Host</label>
-        <input type="text" id="apiHostInput" value="https://authpole.swii.sh" class="input-sm" />
-        
-        <!-- OIDC Admin User Profile -->
-        <div id="oidcProfileCard" class="user-profile-card" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color);">
+
+        <div id="hostEditorBox" class="host-editor-box hidden">
+          <label for="apiHostInput" class="field-label">Auth Pole API Host</label>
+          <input type="text" id="apiHostInput" value="https://authpole.swii.sh" class="input-sm" />
+        </div>
+
+        <div id="oidcProfileCard" class="user-profile-card">
           <div id="authProfileView" class="hidden">
-            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-              <div style="width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, #0ea5e9, #6366f1); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: bold;">👤</div>
-              <div style="overflow: hidden;">
-                <div id="adminUserName" style="font-weight: 700; font-size: 0.8rem; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;">Admin User</div>
-                <div id="adminUserEmail" style="font-size: 0.7rem; color: var(--text-muted); white-space: nowrap; text-overflow: ellipsis; overflow: hidden;">admin@authpole.io</div>
+            <div class="profile-row">
+              <div class="profile-avatar" id="adminUserInitials">AD</div>
+              <div class="profile-meta">
+                <div id="adminUserName" class="profile-name">Admin User</div>
+                <div id="adminUserEmail" class="profile-email">admin@authpole.io</div>
               </div>
             </div>
-            <button id="oidcSignOutBtn" class="btn btn-secondary btn-block" style="padding: 0.3rem; font-size: 0.75rem;">
-              🚪 Sign Out
+            <button type="button" id="oidcSignOutBtn" class="btn btn-secondary btn-sm btn-block">
+              Sign Out
             </button>
           </div>
         </div>
       </div>
     </aside>
 
-    <!-- Main Content Area -->
+    <!-- Main Workspace -->
     <main class="main-content">
-      <!-- Top Banner -->
       <header class="top-header">
-        <div class="page-title-area">
-          <h1 id="pageTitle">Organizations</h1>
-          <p id="pageDescription" class="page-subtitle">Manage multi-tenant organization isolation units and domain settings.</p>
+        <div class="header-left">
+          <button type="button" class="mobile-sidebar-btn" id="mobileSidebarBtn" aria-label="Open menu">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+          </button>
+          <div class="page-title-area">
+            <div class="breadcrumb" id="pageBreadcrumb">default / Overview</div>
+            <h1 id="pageTitle">Overview</h1>
+            <p id="pageDescription" class="page-subtitle">Tenant endpoints, federation posture, and trust plane health at a glance.</p>
+          </div>
         </div>
         <div class="header-actions">
-          <button id="refreshBtn" class="btn btn-secondary">
-            <span>🔄</span> Refresh Data
+          <button type="button" id="refreshBtn" class="btn btn-secondary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            Refresh
           </button>
-          <button id="createBtn" class="btn btn-primary">
-            <span>➕</span> New Record
+          <button type="button" id="createBtn" class="btn btn-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            <span id="createBtnLabel">New Organization</span>
           </button>
         </div>
       </header>
 
-      <!-- Dynamic Tab Views -->
       <section class="content-body">
-        <!-- Organizations Tab -->
-        <div id="tab-organizations" class="tab-pane active">
-          <div class="grid grid-cols-3" id="organizationsGrid">
-            <!-- Rendered dynamically -->
+        <!-- Overview Tab -->
+        <div id="tab-overview" class="tab-pane active">
+          <div class="grid grid-cols-4" style="margin-bottom: 20px;">
+            <button type="button" class="stat-card" data-jump-tab="apps">
+              <span class="stat-label">Applications</span>
+              <span class="stat-value" id="statAppsCount">—</span>
+              <span class="stat-hint">Registered OIDC relying parties</span>
+            </button>
+            <button type="button" class="stat-card" data-jump-tab="idps">
+              <span class="stat-label">Upstream IdPs</span>
+              <span class="stat-value" id="statIdpsCount">—</span>
+              <span class="stat-hint">Federated identity sources</span>
+            </button>
+            <button type="button" class="stat-card" data-jump-tab="keys">
+              <span class="stat-label">Signing Keys</span>
+              <span class="stat-value" id="statKeysCount">—</span>
+              <span class="stat-hint">Active RS256 JWKS keys</span>
+            </button>
+            <button type="button" class="stat-card" data-jump-tab="workloads">
+              <span class="stat-label">SPIFFE Workloads</span>
+              <span class="stat-value" id="statWorkloadsCount">—</span>
+              <span class="stat-hint">mTLS machine identities</span>
+            </button>
           </div>
+
+          <div class="grid grid-cols-2">
+            <div class="card">
+              <div class="section-header" style="margin-bottom: 4px;">
+                <div>
+                  <h2>Tenant Protocol Endpoints</h2>
+                  <p class="subtitle">Share these tenant-scoped discovery and trust URLs with your apps and authorizing services.</p>
+                </div>
+              </div>
+              <div class="endpoint-list" id="overviewEndpointsList">
+                <!-- Populated by app.js -->
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="section-header" style="margin-bottom: 4px;">
+                <div>
+                  <h2>Federation Readiness</h2>
+                  <p class="subtitle">Verify your zero-database trust plane is configured for human logins and M2M workloads.</p>
+                </div>
+              </div>
+              <div class="checklist-items" id="overviewChecklist">
+                <!-- Populated by app.js -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Organizations Tab -->
+        <div id="tab-organizations" class="tab-pane">
+          <div class="grid grid-cols-3" id="organizationsGrid"></div>
         </div>
 
         <!-- Applications Tab -->
@@ -114,90 +204,132 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Application Name</th>
+                  <th>Application</th>
                   <th>Client ID</th>
+                  <th>Client Type</th>
                   <th>Redirect URIs</th>
-                  <th>Allowed Upstream IDPs</th>
-                  <th>Actions</th>
+                  <th>Allowed IdPs</th>
+                  <th style="width: 110px;">Actions</th>
                 </tr>
               </thead>
-              <tbody id="appsTableBody">
-                <!-- Rendered dynamically -->
-              </tbody>
+              <tbody id="appsTableBody"></tbody>
             </table>
           </div>
         </div>
 
         <!-- Upstream IDPs Tab -->
         <div id="tab-idps" class="tab-pane">
-          <div class="grid grid-cols-2" id="idpsGrid">
-            <!-- Rendered dynamically -->
-          </div>
+          <div class="grid grid-cols-2" id="idpsGrid"></div>
         </div>
 
         <!-- Signing Keys & JWKS Tab -->
         <div id="tab-keys" class="tab-pane">
-          <div class="card-section">
+          <div class="card" style="margin-bottom: 20px;">
             <div class="section-header">
               <div>
-                <h2>Organization Public JWKS (JSON Web Key Set)</h2>
-                <p class="subtitle">Downstream service providers download this public key set for zero-latency offline signature validation.</p>
+                <h2>Active Asymmetric Signing Keys</h2>
+                <p class="subtitle">Newest active key signs outgoing tokens; older active keys stay in JWKS for seamless zero-downtime rotation.</p>
               </div>
-              <button id="downloadJwksBtn" class="btn btn-secondary">
-                <span>📥</span> Download JWKS JSON
+              <button type="button" id="generateKeyBtn" class="btn btn-primary btn-sm">
+                Generate RSA-2048 Key Pair
               </button>
+            </div>
+            <div class="table-card" style="box-shadow: none;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Key ID (KID)</th>
+                    <th>Algorithm</th>
+                    <th>Scope</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                  </tr>
+                </thead>
+                <tbody id="keysTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-header">
+              <div>
+                <h2>Organization Public JWKS</h2>
+                <p class="subtitle">Services cache this public key set for offline, sub-millisecond JWT signature verification.</p>
+              </div>
+              <div class="section-actions">
+                <button type="button" id="copyJwksBtn" class="btn btn-secondary btn-sm">Copy JSON</button>
+                <button type="button" id="downloadJwksBtn" class="btn btn-secondary btn-sm">Download JWKS</button>
+              </div>
             </div>
             <pre class="code-block" id="jwksCodeView">Loading JWKS...</pre>
           </div>
+        </div>
 
-          <div class="section-header" style="margin-top: 2rem;">
-            <h2>Active RSA Signing Keys</h2>
-            <button id="generateKeyBtn" class="btn btn-primary">
-              <span>🔑</span> Generate New 2048-bit Key Pair
-            </button>
+        <!-- SPIFFE M2M Workloads Tab -->
+        <div id="tab-workloads" class="tab-pane">
+          <div class="card" style="margin-bottom: 20px;">
+            <div class="section-header">
+              <div>
+                <h2>Registered SPIFFE Workloads</h2>
+                <p class="subtitle">Workloads must prove private-key possession via mTLS matching their registered SHA-256 certificate fingerprint.</p>
+              </div>
+            </div>
+            <div class="table-card" style="box-shadow: none;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Workload</th>
+                    <th>SPIFFE ID URI</th>
+                    <th>Cert Fingerprint</th>
+                    <th>Allowed Scopes</th>
+                    <th>Status</th>
+                    <th style="width: 100px;">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="workloadsTableBody"></tbody>
+              </table>
+            </div>
           </div>
-          <div class="table-card">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Key ID (KID)</th>
-                  <th>Algorithm</th>
-                  <th>App ID</th>
-                  <th>Status</th>
-                  <th>Created At</th>
-                </tr>
-              </thead>
-              <tbody id="keysTableBody">
-                <!-- Rendered dynamically -->
-              </tbody>
-            </table>
+
+          <div class="card">
+            <div class="section-header">
+              <div>
+                <h2>SPIFFE Trust Bundle</h2>
+                <p class="subtitle">Authorizing machines fetch <code>/.well-known/spiffe/bundle</code> to verify 15-minute JWT-SVIDs offline.</p>
+              </div>
+              <div class="section-actions">
+                <button type="button" id="copySpiffeBundleBtn" class="btn btn-secondary btn-sm">Copy JSON</button>
+                <button type="button" id="downloadSpiffeBundleBtn" class="btn btn-secondary btn-sm">Download Bundle</button>
+              </div>
+            </div>
+            <pre class="code-block" id="spiffeBundleCodeView">Loading Trust Bundle...</pre>
           </div>
         </div>
 
         <!-- Users, Teams & Roles Tab (RBAC) -->
         <div id="tab-rbac" class="tab-pane">
-          <div class="subnav">
-            <button class="subnav-btn active" data-subtab="rbac-users">Admin Users</button>
-            <button class="subnav-btn" data-subtab="rbac-teams">Teams</button>
-            <button class="subnav-btn" data-subtab="rbac-roles">Roles & Permissions</button>
+          <div class="subnav-bar">
+            <div class="subnav">
+              <button type="button" class="subnav-btn active" data-subtab="rbac-users">Admin Users</button>
+              <button type="button" class="subnav-btn" data-subtab="rbac-teams">Teams</button>
+              <button type="button" class="subnav-btn" data-subtab="rbac-roles">Roles &amp; Permissions</button>
+            </div>
+            <button type="button" id="inviteUserBtn" class="btn btn-secondary btn-sm">
+              Invite User
+            </button>
           </div>
 
           <div id="subtab-rbac-users" class="subtab-pane active">
-            <div style="display: flex; justify-content: flex-end; margin-bottom: 1rem; gap: 10px;">
-              <button id="inviteUserBtn" class="btn btn-primary">
-                <span>📧</span> Invite User
-              </button>
-            </div>
             <div class="table-card">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>User</th>
                     <th>Email</th>
-                    <th>Assigned Roles</th>
+                    <th>Roles</th>
                     <th>Teams</th>
                     <th>Status</th>
-                    <th>Actions</th>
+                    <th style="width: 100px;">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="usersTableBody"></tbody>
@@ -214,80 +346,71 @@
           </div>
         </div>
 
-        <!-- SPIFFE M2M Workloads Tab -->
-        <div id="tab-workloads" class="tab-pane">
-          <div class="card-section" style="margin-bottom: 2rem;">
-            <div class="section-header">
-              <div>
-                <h2>SPIFFE Trust Bundle (Authorizing Machines)</h2>
-                <p class="subtitle">Authorizing machines fetch this trust bundle to refresh signing certs and validate machine SVID tokens offline.</p>
-              </div>
-              <button id="downloadSpiffeBundleBtn" class="btn btn-secondary">
-                <span>📦</span> Download SPIFFE Bundle
-              </button>
-            </div>
-            <pre class="code-block" id="spiffeBundleCodeView">Loading Trust Bundle...</pre>
-          </div>
-
-          <div class="table-card">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Workload Name</th>
-                  <th>SPIFFE ID URI</th>
-                  <th>Cert Fingerprint</th>
-                  <th>Allowed Scopes</th>
-                  <th>Status</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="workloadsTableBody">
-                <!-- Rendered dynamically -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Auth Flow Simulator Tab -->
+        <!-- Auth Flow & Token Lab Tab -->
         <div id="tab-simulator" class="tab-pane">
           <div class="grid grid-cols-2">
             <div class="card">
-              <h2>⚡ Initiate Proxy Authorization Flow</h2>
-              <p class="subtitle">Simulate client application redirecting to Auth Pole mediator IDP.</p>
-              
+              <div class="section-header" style="margin-bottom: 12px;">
+                <div>
+                  <h2>Proxy Authorization Flow Launcher</h2>
+                  <p class="subtitle">Launch a live OIDC authorization redirect for any registered application in this organization.</p>
+                </div>
+              </div>
+
               <div class="form-group">
-                <label>Select Application</label>
+                <label for="simAppSelect">Application</label>
                 <select id="simAppSelect"></select>
               </div>
-              <div class="form-group">
-                <label>Client ID</label>
-                <input type="text" id="simClientID" value="demo_app" readonly />
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="simClientID">Client ID</label>
+                  <input type="text" id="simClientID" class="mono-input" value="demo_app" readonly />
+                </div>
+                <div class="form-group">
+                  <label for="simScope">Scope</label>
+                  <input type="text" id="simScope" class="mono-input" value="openid profile email" />
+                </div>
               </div>
               <div class="form-group">
-                <label>Redirect URI</label>
-                <input type="text" id="simRedirectURI" value="http://localhost:8080/oauth/v2/mock_login" />
+                <label for="simRedirectURI">Redirect URI</label>
+                <input type="text" id="simRedirectURI" class="mono-input" value="http://localhost:8080/oauth/v2/mock_login" />
               </div>
               <div class="form-group">
-                <label>Requested Scope</label>
-                <input type="text" id="simScope" value="openid profile email" />
+                <label>Generated Authorize URL</label>
+                <pre class="code-block" id="simAuthUrlPreview" style="max-height: 96px; padding: 10px 12px; font-size: 0.74rem;"></pre>
               </div>
-              <button id="simStartBtn" class="btn btn-primary btn-block">
-                🚀 Launch Auth Login Flow
+              <button type="button" id="simStartBtn" class="btn btn-primary btn-block">
+                Launch Authorization Flow
               </button>
             </div>
 
             <div class="card">
-              <h2>🔍 Access Path JWT Validator</h2>
-              <p class="subtitle">Test zero-latency access path token verification.</p>
+              <div class="section-header" style="margin-bottom: 12px;">
+                <div>
+                  <h2>Access Path Token Validator</h2>
+                  <p class="subtitle">Verify a bearer access token against <code>/api/v1/auth/validate</code> with strict issuer, audience, and <code>token_use=access</code> enforcement.</p>
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="simExpectedAudience">Expected Audience (required)</label>
+                  <input type="text" id="simExpectedAudience" class="mono-input" value="demo_app" placeholder="e.g. demo_app or billing-api" />
+                </div>
+                <div class="form-group">
+                  <label for="simValidateAppID">App ID (optional)</label>
+                  <input type="text" id="simValidateAppID" class="mono-input" placeholder="Leave blank for org key" />
+                </div>
+              </div>
 
               <div class="form-group">
-                <label>Auth Pole Bearer Token (JWT)</label>
-                <textarea id="simTokenInput" rows="5" placeholder="Paste Auth Pole JWT token here..."></textarea>
+                <label for="simTokenInput">Auth Pole Bearer JWT</label>
+                <textarea id="simTokenInput" rows="5" placeholder="Paste an Auth Pole RS256 access token (eyJhbGciOiJSUzI1NiIs...)"></textarea>
               </div>
-              <button id="simValidateBtn" class="btn btn-secondary btn-block">
-                ⚡ Validate Token (Access Path)
+              <button type="button" id="simValidateBtn" class="btn btn-secondary btn-block">
+                Validate Token on Access Path
               </button>
-              
+
               <div id="simValidationResult" class="result-box hidden"></div>
             </div>
           </div>
@@ -297,57 +420,117 @@
   </div>
 
   <!-- Record Editor Modal -->
-  <div id="modalOverlay" class="modal-overlay hidden">
+  <div id="modalOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="modalTitle">Edit Record</h3>
-        <button id="modalCloseBtn" class="close-btn">&times;</button>
+        <button type="button" id="modalCloseBtn" class="close-btn" aria-label="Close modal">&times;</button>
       </div>
-      <div class="modal-body" id="modalBody">
-        <!-- Rendered dynamically based on tab -->
-      </div>
+      <div class="modal-body" id="modalBody"></div>
       <div class="modal-footer">
-        <div></div>
-        <div>
-          <button id="modalCancelBtn" class="btn btn-secondary">Cancel</button>
-          <button id="modalSaveBtn" class="btn btn-primary">Save Changes</button>
+        <span class="cas-version-badge" id="modalCasBadge"></span>
+        <div class="modal-footer-actions">
+          <button type="button" id="modalCancelBtn" class="btn btn-secondary">Cancel</button>
+          <button type="button" id="modalSaveBtn" class="btn btn-primary">Save Changes</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Conflict Alert Modal -->
-  <div id="casConflictOverlay" class="modal-overlay hidden" style="z-index: 1000;">
+  <!-- CAS Conflict Alert Modal -->
+  <div id="casConflictOverlay" class="modal-overlay hidden" style="z-index: 1000;" role="alertdialog" aria-modal="true">
     <div class="modal-card alert-modal">
-      <div class="alert-icon">⚠️</div>
-      <h3>Concurrent Update Detected</h3>
-      <p>This record was modified by another session since you loaded it.</p>
-      <p class="subtitle">To prevent overwriting concurrent updates, your change was paused. Please reload to view the latest data.</p>
-      <div class="modal-footer style-center">
-        <button id="casConflictRefreshBtn" class="btn btn-primary">
-          🔄 Reload Latest Data
-        </button>
+      <div class="alert-icon-wrap">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </div>
+      <h3>Concurrent Update Detected (409 CAS)</h3>
+      <p>Another session modified this record in S3 storage since you loaded it. Reload the latest version before applying your changes.</p>
+      <button type="button" id="casConflictRefreshBtn" class="btn btn-primary btn-block">
+        Reload Latest Data
+      </button>
+    </div>
+  </div>
+
+  <!-- Composed Fullscreen Sign-In Screen -->
+  <div id="loginScreenOverlay" class="auth-gate hidden">
+    <div class="auth-gate-brand">
+      <div class="auth-brand-top">
+        <span class="auth-brand-logo">
+          <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect width="32" height="32" rx="7" fill="#0F5257"/>
+            <rect x="14.25" y="9" width="3.5" height="16.5" rx="1.2" fill="#FFFFFF"/>
+            <circle cx="16" cy="8.5" r="2.75" fill="#79D4DA"/>
+            <path d="M10.2 12.2a7 7 0 0 0 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+            <path d="M21.8 12.2a7 7 0 0 1 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          Auth Pole
+        </span>
+        <a href="../site/index.html" class="auth-brand-site-link js-site-link">Product Site &rarr;</a>
+      </div>
+
+      <div class="auth-brand-copy">
+        <h2>Zero-database identity control plane.</h2>
+        <p>
+          Configure multi-tenant OIDC applications, declarative upstream IdP claim mappings, RS256 key rotation, and mTLS-backed SPIFFE workload identities — backed by S3 Compare-And-Swap persistence.
+        </p>
+        <ul class="auth-highlights">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>No password tables or shadow user PII stored</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Per-tenant OIDC discovery, JWKS, and CORS origin isolation</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            <span>Short-lived 15-minute SPIFFE JWT-SVIDs with mTLS proof</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="auth-brand-foot">
+        Auth Pole Control Plane · OIDC 1.0 · SPIFFE JWT-SVID · S3 CAS
+      </div>
+    </div>
+
+    <div class="auth-gate-form">
+      <div class="auth-card">
+        <h1>Sign in to Console</h1>
+        <p class="auth-card-sub">Authenticate via your federated platform provider or connect to a local Auth Pole server.</p>
+
+        <div class="oauth-stack">
+          <button type="button" id="loginGoogleBtn" class="btn btn-oauth">
+            <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+            Continue with Google
+          </button>
+          <button type="button" id="loginGithubBtn" class="btn btn-oauth">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+            Continue with GitHub
+          </button>
+        </div>
+
+        <details class="advanced-panel" id="loginTokenDisclosure">
+          <summary>Connect with API Host &amp; Admin Token (Self-Hosted / Local)</summary>
+          <div class="form-group">
+            <label for="loginApiHostInput">Auth Pole API Host</label>
+            <input type="url" id="loginApiHostInput" class="mono-input" value="https://authpole.swii.sh" placeholder="http://localhost:8080" />
+          </div>
+          <div class="form-group">
+            <label for="loginAdminTokenInput">Admin Bearer Token</label>
+            <input type="password" id="loginAdminTokenInput" class="mono-input" placeholder="Paste bearer JWT or local dev token" />
+          </div>
+          <button type="button" id="loginTokenBtn" class="btn btn-primary btn-block">
+            Connect to Server
+          </button>
+          <div id="loginErrorBox" class="auth-error hidden"></div>
+        </details>
       </div>
     </div>
   </div>
 
-  <!-- Fullscreen Login Screen Overlay -->
-  <div id="loginScreenOverlay" class="modal-overlay hidden" style="background: rgba(7, 10, 18, 0.95); backdrop-filter: blur(12px); z-index: 9999; display: flex; align-items: center; justify-content: center;">
-    <div class="card" style="width: 400px; max-width: 90%; text-align: center; padding: 2.5rem; border: 1px solid var(--border-color); box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);">
-      <div style="font-size: 3rem; margin-bottom: 0.5rem;">⚡</div>
-      <h2 style="font-size: 1.5rem; font-weight: 800; color: var(--text-color); margin-bottom: 0.5rem;">AUTH POLE</h2>
-      <p class="subtitle" style="margin-bottom: 2rem;">Sign in to your account to manage your organizations, service providers, and SPIFFE workloads.</p>
-      
-      <div style="display: flex; flex-direction: column; gap: 12px;">
-        <button id="loginGoogleBtn" class="btn btn-secondary btn-block" style="padding: 0.75rem; font-size: 0.95rem; justify-content: center; font-weight: 600;">
-          🌐 Sign In with Google
-        </button>
-        <button id="loginGithubBtn" class="btn btn-secondary btn-block" style="padding: 0.75rem; font-size: 0.95rem; justify-content: center; font-weight: 600;">
-          🐙 Sign In with GitHub
-        </button>
-      </div>
-    </div>
-  </div>
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="js/api.js"></script>
   <script src="js/app.js"></script>

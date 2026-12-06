@@ -9,13 +9,14 @@ console.log('🧪 Starting Web Application Verification Suite...\n');
 console.log('1️⃣ Verifying JavaScript Syntax...');
 const jsFiles = [
   path.join(__dirname, '../web/admin/js/api.js'),
-  path.join(__dirname, '../web/admin/js/app.js')
+  path.join(__dirname, '../web/admin/js/app.js'),
+  path.join(__dirname, '../web/site/js/site.js')
 ];
 
 for (const file of jsFiles) {
   try {
     execSync(`node --check "${file}"`);
-    console.log(`   ✅ ${path.basename(file)}: Syntax valid`);
+    console.log(`   ✅ ${path.relative(path.join(__dirname, '..'), file)}: Syntax valid`);
   } catch (err) {
     console.error(`   ❌ ${path.basename(file)}: Syntax Error!`);
     console.error(err.stderr ? err.stderr.toString() : err.message);
@@ -23,41 +24,51 @@ for (const file of jsFiles) {
   }
 }
 
-// 2. DOM Element ID Mapping Check
+// 2. DOM Element ID Mapping Check (Console + GTM Site)
 console.log('\n2️⃣ Verifying HTML DOM ID Mappings...');
-const htmlPath = path.join(__dirname, '../web/admin/index.html');
-const appJsPath = path.join(__dirname, '../web/admin/js/app.js');
-
-const htmlContent = fs.readFileSync(htmlPath, 'utf8');
-const appJsContent = fs.readFileSync(appJsPath, 'utf8');
-
-// Extract all id="..." from index.html and dynamic templates in app.js
-const idRegex = /id=["']([^"']+)["']/g;
-const htmlIDs = new Set();
-let match;
-while ((match = idRegex.exec(htmlContent)) !== null) {
-  htmlIDs.add(match[1]);
-}
-while ((match = idRegex.exec(appJsContent)) !== null) {
-  htmlIDs.add(match[1]);
-}
-
-// Extract all document.getElementById('...') from app.js
-const getElemRegex = /document\.getElementById\(["']([^"']+)["']\)/g;
-const missingIDs = [];
-while ((match = getElemRegex.exec(appJsContent)) !== null) {
-  const id = match[1];
-  if (!htmlIDs.has(id)) {
-    missingIDs.push(id);
+const htmlPairs = [
+  {
+    name: 'Admin Console',
+    html: path.join(__dirname, '../web/admin/index.html'),
+    js: path.join(__dirname, '../web/admin/js/app.js')
+  },
+  {
+    name: 'Product Site',
+    html: path.join(__dirname, '../web/site/index.html'),
+    js: path.join(__dirname, '../web/site/js/site.js')
   }
-}
+];
 
-if (missingIDs.length > 0) {
-  console.error(`   ❌ DOM ID Mismatch! The following IDs referenced in app.js were missing in index.html:`);
-  missingIDs.forEach(id => console.error(`      - ${id}`));
-  process.exit(1);
-} else {
-  console.log(`   ✅ All referenced DOM element IDs exist in index.html (${htmlIDs.size} IDs verified)`);
+for (const pair of htmlPairs) {
+  const htmlContent = fs.readFileSync(pair.html, 'utf8');
+  const jsContent = fs.readFileSync(pair.js, 'utf8');
+
+  const idRegex = /id=["']([^"']+)["']/g;
+  const htmlIDs = new Set();
+  let match;
+  while ((match = idRegex.exec(htmlContent)) !== null) {
+    htmlIDs.add(match[1]);
+  }
+  while ((match = idRegex.exec(jsContent)) !== null) {
+    htmlIDs.add(match[1]);
+  }
+
+  const getElemRegex = /document\.getElementById\(["']([^"']+)["']\)/g;
+  const missingIDs = [];
+  while ((match = getElemRegex.exec(jsContent)) !== null) {
+    const id = match[1];
+    if (!htmlIDs.has(id)) {
+      missingIDs.push(id);
+    }
+  }
+
+  if (missingIDs.length > 0) {
+    console.error(`   ❌ [${pair.name}] DOM ID Mismatch! Missing IDs:`);
+    missingIDs.forEach(id => console.error(`      - ${id}`));
+    process.exit(1);
+  } else {
+    console.log(`   ✅ [${pair.name}] All referenced DOM element IDs exist (${htmlIDs.size} IDs verified)`);
+  }
 }
 
 // 3. E2E Local Server & CORS Verification
