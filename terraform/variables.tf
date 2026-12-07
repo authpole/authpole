@@ -52,8 +52,32 @@ variable "s3_bucket_name" {
   default     = "authpole-production-storage"
 }
 
-variable "instance_type" {
-  description = "EC2 instance type for Authpole Unikraft compute nodes"
+variable "lambda_function_name" {
+  description = "AWS Lambda function name for the serverless Authpole API"
   type        = string
-  default     = "t3.micro"
+  default     = "authpole-server"
+}
+
+variable "lambda_architecture" {
+  description = "AWS Lambda CPU architecture (arm64 or x86_64)"
+  type        = string
+  default     = "arm64"
+}
+
+variable "lambda_memory_size" {
+  description = "AWS Lambda memory allocation in MB"
+  type        = number
+  default     = 512
+}
+
+variable "lambda_timeout" {
+  description = "AWS Lambda execution timeout in seconds"
+  type        = number
+  default     = 15
+}
+
+variable "lambda_s3_key" {
+  description = "S3 object key for the Authpole Lambda deployment zip"
+  type        = string
+  default     = "bin/authpole-lambda.zip"
 }

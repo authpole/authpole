@@ -130,8 +130,6 @@ type IDPEngine struct {
 	storage storage.Storage
 	cache   *cache.MemoryCache
 	mu      sync.Mutex
-	states  map[string]*AuthState
-	codes   map[string]*AuthCode
 
 	// issuerFor resolves a tenant's issuer. Never call directly - use IssuerFor,
 	// which applies the default when unset.
@@ -142,8 +140,6 @@ func NewIDPEngine(store storage.Storage, c *cache.MemoryCache) *IDPEngine {
 	return &IDPEngine{
 		storage: store,
 		cache:   c,
-		states:  make(map[string]*AuthState),
-		codes:   make(map[string]*AuthCode),
 	}
 }
 
@@ -328,10 +324,6 @@ func (e *IDPEngine) PrepareAuthorization(ctx context.Context, req AuthorizationR
 		return "", fmt.Errorf("failed to persist authorization state: %w", err)
 	}
 
-	e.mu.Lock()
-	e.states[stateID] = authState
-	e.mu.Unlock()
-
 	upstreamCallbackURL := fmt.Sprintf("%s/oauth/v2/callback", req.ServerBaseURL)
 
 	// Merge the provider record with its preset so a record that only supplies
@@ -400,12 +392,6 @@ func (e *IDPEngine) claimSingleUse(ctx context.Context, key string) ([]byte, boo
 }
 
 func (e *IDPEngine) fetchAndConsumeAuthState(ctx context.Context, stateID string) (*AuthState, bool) {
-	// Drop the local cache entry regardless of who wins the claim, so a lost race
-	// cannot leave a spent state resident on this node.
-	e.mu.Lock()
-	delete(e.states, stateID)
-	e.mu.Unlock()
-
 	data, ok := e.claimSingleUse(ctx, storage.AuthStateKey(stateID))
 	if !ok {
 		return nil, false
@@ -422,10 +408,6 @@ func (e *IDPEngine) fetchAndConsumeAuthState(ctx context.Context, stateID string
 }
 
 func (e *IDPEngine) fetchAndConsumeAuthCode(ctx context.Context, code string) (*AuthCode, bool) {
-	e.mu.Lock()
-	delete(e.codes, code)
-	e.mu.Unlock()
-
 	data, ok := e.claimSingleUse(ctx, storage.AuthCodeKey(code))
 	if !ok {
 		return nil, false
@@ -555,10 +537,6 @@ func (e *IDPEngine) CompleteUpstreamAuthenticationWithState(ctx context.Context,
 	if _, err := e.storage.Put(ctx, storage.AuthCodeKey(codeStr), codeBytes, ""); err != nil {
 		return "", fmt.Errorf("failed to persist authorization code: %w", err)
 	}
-
-	e.mu.Lock()
-	e.codes[codeStr] = authCode
-	e.mu.Unlock()
 
 	v := url.Values{}
 	v.Set("code", codeStr)

@@ -1,4 +1,4 @@
-# Route53 Alias Record for Authpole Server API (access.authpole.com -> ALB)
+# Route53 Alias Record for Authpole Server API (access.authpole.com -> API Gateway HTTP API v2)
 resource "aws_route53_record" "api_subdomain" {
   count   = var.manage_dns ? 1 : 0
   zone_id = data.aws_route53_zone.primary[0].zone_id
@@ -6,9 +6,9 @@ resource "aws_route53_record" "api_subdomain" {
   type    = "A"
 
   alias {
-    name                   = aws_lb.authpole_alb.dns_name
-    zone_id                = aws_lb.authpole_alb.zone_id
-    evaluate_target_health = true
+    name                   = aws_apigatewayv2_domain_name.api.domain_name_configuration[0].target_domain_name
+    zone_id                = aws_apigatewayv2_domain_name.api.domain_name_configuration[0].hosted_zone_id
+    evaluate_target_health = false
   }
 }
 

@@ -23,8 +23,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build server binary
+      - name: Build standalone server binary
         run: go build -o bin/authpole ./cmd/server
+
+      - name: Build AWS Lambda bootstrap binary (arm64)
+        run: GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -ldflags="-s -w" -o bin/bootstrap ./cmd/lambda
 
       - name: Run Go test suite
         run: go test -race ./...

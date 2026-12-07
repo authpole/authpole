@@ -1,6 +1,21 @@
-output "alb_dns_name" {
-  description = "Public DNS address of Application Load Balancer"
-  value       = aws_lb.authpole_alb.dns_name
+output "lambda_function_name" {
+  description = "AWS Lambda function name serving the Authpole API"
+  value       = aws_lambda_function.authpole.function_name
+}
+
+output "lambda_function_arn" {
+  description = "AWS Lambda function ARN"
+  value       = aws_lambda_function.authpole.arn
+}
+
+output "apigw_endpoint" {
+  description = "Default execute-api HTTPS endpoint for API Gateway HTTP API (v2)"
+  value       = aws_apigatewayv2_api.authpole_http_api.api_endpoint
+}
+
+output "apigw_custom_domain_target" {
+  description = "Regional API Gateway target domain name for Route53 alias"
+  value       = aws_apigatewayv2_domain_name.api.domain_name_configuration[0].target_domain_name
 }
 
 output "api_url" {
@@ -67,9 +82,4 @@ output "s3_bucket_name" {
 output "s3_bucket_arn" {
   description = "AWS S3 Bucket ARN"
   value       = aws_s3_bucket.authpole_storage.arn
-}
-
-output "vpc_id" {
-  description = "VPC ID"
-  value       = aws_vpc.authpole_vpc.id
 }
