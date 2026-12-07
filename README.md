@@ -145,6 +145,30 @@ Every write to the Admin API carries `X-Expected-Version` (matching the object's
 
 ---
 
+## Serverless Deployment (AWS Lambda + API Gateway + S3)
+
+Because JayDB persists all configuration, signing keys, and single-use OAuth artifacts directly in Amazon S3 with conditional Compare-And-Swap (`If-Match` / `If-None-Match`), Auth Pole runs completely serverless on AWS Lambda (`provided.al2023`, ARM64) behind API Gateway HTTP API (v2) — with **zero database, zero VPC, zero ALB, and zero EC2 instances**:
+
+```bash
+# Build the ARM64 Lambda bootstrap zip (bin/authpole-lambda.zip)
+make build-lambda
+
+# Upload package to S3 and update the live Lambda function
+make deploy-server
+
+# Plan Terraform infrastructure (Lambda + API Gateway HTTP API v2 + S3 + CloudFront + Route53)
+make deploy-terraform
+```
+
+Environment variables for `cmd/lambda`:
+- `S3_BUCKET` *(required)*: S3 bucket for JayDB CAS storage.
+- `AUTHPOLE_ISSUER_BASE_URL`: Public issuer base URL (e.g., `https://access.authpole.com`).
+- `AUTHPOLE_SSM_PREFIX`: SSM Parameter Store prefix for platform OAuth credentials (default: `/authpole/production`).
+- `AUTHPOLE_SKIP_SEED`: Set to `true` to skip initial org/app seed checks on cold start.
+- `AUTHPOLE_SKIP_SSM`: Set to `true` to skip SSM Parameter Store lookups on cold start.
+
+---
+
 ## Verification & Testing
 
 ```bash

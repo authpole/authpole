@@ -1,6 +1,6 @@
 # Authpole Master Makefile
 
-.PHONY: all build build-go build-linux test build-docker run-local stop-local build-unikraft deploy-terraform deploy-server deploy-admin deploy-site deploy logs clean help
+.PHONY: all build build-go build-linux build-lambda test test-web verify build-docker run-local stop-local build-unikraft deploy-terraform deploy-server deploy-admin deploy-site deploy logs set-oauth-credentials clean help
 
 BINARY_NAME=authpole
 BUILD_DIR=bin
@@ -8,14 +8,15 @@ DOCKER_IMAGE=authpole:latest
 KRAFT_TARGET=qemu/x86_64
 
 # AWS deployment config (override via environment or make args)
-AWS_REGION         ?= us-east-1
-S3_BUCKET          ?= authpole-production-storage
-ASG_NAME           ?= authpole-asg
-ADMIN_S3_BUCKET    ?= console.authpole.com
-CLOUDFRONT_ID      ?=
-SITE_S3_BUCKET     ?= authpole.com
-SITE_CLOUDFRONT_ID ?=
-WARMUP_SECONDS     ?= 15
+AWS_REGION           ?= us-east-1
+S3_BUCKET            ?= authpole-production-storage
+LAMBDA_FUNCTION_NAME ?= authpole-server
+LAMBDA_ARCH          ?= arm64
+LAMBDA_S3_KEY        ?= bin/authpole-lambda.zip
+ADMIN_S3_BUCKET      ?= console.authpole.com
+CLOUDFRONT_ID        ?=
+SITE_S3_BUCKET       ?= authpole.com
+SITE_CLOUDFRONT_ID   ?=
 
 all: build-go test
 
@@ -26,13 +27,21 @@ build-go:
 	go build -o $(BUILD_DIR)/$(BINARY_NAME) ./cmd/server
 	@echo "✅ Binary created at $(BUILD_DIR)/$(BINARY_NAME)"
 
-## build-linux: Cross-compile Go binary for Linux amd64 (for EC2 deployment)
+## build-linux: Cross-compile standalone Go server binary for Linux amd64 (self-hosted / container)
 build-linux:
-	@echo "🐧 Cross-compiling for Linux amd64..."
+	@echo "🐧 Cross-compiling standalone server for Linux amd64..."
 	@mkdir -p $(BUILD_DIR)
 	GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o $(BUILD_DIR)/$(BINARY_NAME)-linux ./cmd/server
 	@echo "✅ Linux binary: $(BUILD_DIR)/$(BINARY_NAME)-linux ($$(du -sh $(BUILD_DIR)/$(BINARY_NAME)-linux | cut -f1))"
 	@file $(BUILD_DIR)/$(BINARY_NAME)-linux
+
+## build-lambda: Cross-compile and zip AWS Lambda bootstrap package (provided.al2023)
+build-lambda:
+	@echo "⚡ Building AWS Lambda bootstrap package (linux/$(LAMBDA_ARCH))..."
+	@mkdir -p $(BUILD_DIR)
+	GOOS=linux GOARCH=$(LAMBDA_ARCH) CGO_ENABLED=0 go build -tags lambda.norpc -ldflags="-s -w" -o $(BUILD_DIR)/bootstrap ./cmd/lambda
+	zip -j -q $(BUILD_DIR)/$(BINARY_NAME)-lambda.zip $(BUILD_DIR)/bootstrap
+	@echo "✅ Lambda package: $(BUILD_DIR)/$(BINARY_NAME)-lambda.zip ($$(du -sh $(BUILD_DIR)/$(BINARY_NAME)-lambda.zip | cut -f1))"
 
 build: build-go
 
@@ -83,9 +92,9 @@ build-unikraft:
 		cat Kraftfile; \
 	fi
 
-## deploy-terraform: Deploy infrastructure to AWS using Terraform
+## deploy-terraform: Plan infrastructure changes in AWS using Terraform
 deploy-terraform:
-	@echo "☁️ Deploying Authpole infrastructure to AWS via Terraform..."
+	@echo "☁️ Planning Authpole infrastructure in AWS via Terraform..."
 	@if command -v terraform > /dev/null; then \
 		unset AWS_PROFILE && \
 		eval $$(aws configure export-credentials --format env 2>/dev/null || true) && \
@@ -99,38 +108,32 @@ deploy-terraform:
 		echo "⚠️ Terraform CLI not installed. Please install Terraform (https://terraform.io)."; \
 	fi
 
-## deploy-server: Build Linux binary, upload to S3, and do a rolling instance refresh
-deploy-server: build-linux
-	@echo "🚀 Deploying server to AWS (region: $(AWS_REGION), bucket: $(S3_BUCKET))..."
+## deploy-server: Build Lambda zip, upload to S3, update AWS Lambda function, and tail logs
+deploy-server: build-lambda
+	@echo "🚀 Deploying Authpole Lambda to AWS (region: $(AWS_REGION), function: $(LAMBDA_FUNCTION_NAME))..."
 	@echo ""
-	@echo "📦 Step 1/3 — Uploading binary to S3..."
-	aws s3 cp $(BUILD_DIR)/$(BINARY_NAME)-linux \
-		s3://$(S3_BUCKET)/bin/$(BINARY_NAME)-linux \
+	@echo "📦 Step 1/3 — Uploading Lambda zip to S3..."
+	aws s3 cp $(BUILD_DIR)/$(BINARY_NAME)-lambda.zip \
+		s3://$(S3_BUCKET)/$(LAMBDA_S3_KEY) \
 		--region $(AWS_REGION)
-	@echo "✅ Binary uploaded."
+	@echo "✅ Package uploaded."
 	@echo ""
-	@echo "🔄 Step 2/3 — Starting rolling instance refresh (warmup: $(WARMUP_SECONDS)s)..."
-	@aws autoscaling cancel-instance-refresh \
-		--auto-scaling-group-name $(ASG_NAME) \
-		--region $(AWS_REGION) 2>/dev/null || true
-	@for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do \
-		STATUS=$$(aws autoscaling describe-instance-refreshes --auto-scaling-group-name $(ASG_NAME) --region $(AWS_REGION) --query "InstanceRefreshes[0].Status" --output text 2>/dev/null || echo "None"); \
-		if [ "$$STATUS" != "InProgress" ] && [ "$$STATUS" != "Cancelling" ]; then \
-			break; \
-		fi; \
-		echo "   Waiting for active refresh status '$$STATUS' to clear (attempt $$i/30)..."; \
-		sleep 2; \
-	done
-	aws autoscaling start-instance-refresh \
-		--auto-scaling-group-name $(ASG_NAME) \
+	@echo "⚡ Step 2/3 — Updating Lambda function code..."
+	aws lambda update-function-code \
+		--function-name $(LAMBDA_FUNCTION_NAME) \
+		--s3-bucket $(S3_BUCKET) \
+		--s3-key $(LAMBDA_S3_KEY) \
 		--region $(AWS_REGION) \
-		--preferences '{"MinHealthyPercentage": 50, "InstanceWarmup": $(WARMUP_SECONDS)}'
-	@echo "✅ Instance refresh started."
+		--no-cli-pager
+	aws lambda wait function-updated-v2 \
+		--function-name $(LAMBDA_FUNCTION_NAME) \
+		--region $(AWS_REGION)
+	@echo "✅ Lambda function updated."
 	@echo ""
 	@echo "📋 Step 3/3 — Tailing CloudWatch logs (Ctrl+C to stop watching)..."
-	@echo "   Log group: /authpole/production/server"
+	@echo "   Log group: /aws/lambda/$(LAMBDA_FUNCTION_NAME)"
 	@echo ""
-	aws logs tail /authpole/production/server \
+	aws logs tail /aws/lambda/$(LAMBDA_FUNCTION_NAME) \
 		--region $(AWS_REGION) \
 		--follow \
 		--format short
@@ -193,24 +196,16 @@ deploy-site:
 	fi
 	@echo "✅ Product Website deployed to https://$(SITE_S3_BUCKET)"
 
-## deploy: Full deployment — server + admin UI + product website
+## deploy: Full deployment — server Lambda + admin UI + product website
 deploy: deploy-server deploy-admin deploy-site
 
-## logs: Tail live server logs from CloudWatch
+## logs: Tail live Lambda logs from CloudWatch
 logs:
-	@echo "📋 Tailing /authpole/production/server (Ctrl+C to stop)..."
-	aws logs tail /authpole/production/server \
+	@echo "📋 Tailing /aws/lambda/$(LAMBDA_FUNCTION_NAME) (Ctrl+C to stop)..."
+	aws logs tail /aws/lambda/$(LAMBDA_FUNCTION_NAME) \
 		--region $(AWS_REGION) \
 		--follow \
 		--format short
-
-## cancel-refresh: Cancel an in-progress AWS Auto Scaling instance refresh
-cancel-refresh:
-	@echo "🛑 Canceling active instance refresh for $(ASG_NAME)..."
-	@aws autoscaling cancel-instance-refresh \
-		--auto-scaling-group-name $(ASG_NAME) \
-		--region $(AWS_REGION)
-	@echo "✅ Instance refresh canceled."
 
 ## set-oauth-credentials: Set production Google & GitHub OAuth credentials in AWS SSM Parameter Store
 set-oauth-credentials:
@@ -243,18 +238,19 @@ help:
 	@echo "Usage: make [target]"
 	@echo ""
 	@echo "Build targets:"
-	@echo "  build-go          Build Go binary (native, for local dev)"
-	@echo "  build-linux       Cross-compile Linux amd64 binary (for EC2)"
+	@echo "  build-go          Build Go standalone server binary (native, for local dev)"
+	@echo "  build-linux       Cross-compile standalone Linux amd64 binary (self-hosted)"
+	@echo "  build-lambda      Cross-compile and zip AWS Lambda bootstrap package (arm64)"
 	@echo "  test              Run unit tests"
 	@echo "  build-docker      Build Docker container image"
 	@echo ""
 	@echo "AWS deployment targets:"
-	@echo "  deploy-server     Build + upload to S3 + rolling instance refresh + tail logs"
+	@echo "  deploy-server     Build Lambda zip + upload to S3 + update Lambda + tail logs"
 	@echo "  deploy-admin      Sync admin UI to S3 + CloudFront invalidation"
 	@echo "  deploy-site       Sync product website to S3 + CloudFront invalidation"
-	@echo "  deploy            Full deploy (server + admin UI + product website)"
+	@echo "  deploy            Full deploy (server Lambda + admin UI + product website)"
 	@echo "  deploy-terraform  Plan Terraform infrastructure changes"
-	@echo "  logs              Tail live server logs from CloudWatch"
+	@echo "  logs              Tail live Lambda logs from CloudWatch"
 	@echo ""
 	@echo "Local dev targets:"
 	@echo "  run-local         Run full stack locally with docker-compose and MinIO"
@@ -263,11 +259,12 @@ help:
 	@echo "  clean             Remove build artifacts"
 	@echo ""
 	@echo "Variables (override with make VAR=value):"
-	@echo "  AWS_REGION        AWS region (default: us-east-1)"
-	@echo "  S3_BUCKET         S3 bucket name (default: authpole-production-storage)"
-	@echo "  SITE_S3_BUCKET    Product website S3 bucket (default: authpole.com)"
-	@echo "  SITE_CLOUDFRONT_ID Product website CloudFront ID (optional; auto-discovered)"
-	@echo "  ADMIN_S3_BUCKET   Admin Console S3 bucket (default: console.authpole.com)"
-	@echo "  CLOUDFRONT_ID     Admin Console CloudFront ID (optional; auto-discovered)"
-	@echo "  ASG_NAME          Auto Scaling Group name (default: authpole-asg)"
-	@echo "  WARMUP_SECONDS    Instance warmup time in seconds (default: 15)"
+	@echo "  AWS_REGION           AWS region (default: us-east-1)"
+	@echo "  S3_BUCKET            S3 bucket name (default: authpole-production-storage)"
+	@echo "  LAMBDA_FUNCTION_NAME AWS Lambda function name (default: authpole-server)"
+	@echo "  LAMBDA_ARCH          AWS Lambda architecture (default: arm64)"
+	@echo "  LAMBDA_S3_KEY        S3 key for Lambda zip (default: bin/authpole-lambda.zip)"
+	@echo "  SITE_S3_BUCKET       Product website S3 bucket (default: authpole.com)"
+	@echo "  SITE_CLOUDFRONT_ID   Product website CloudFront ID (optional; auto-discovered)"
+	@echo "  ADMIN_S3_BUCKET      Admin Console S3 bucket (default: console.authpole.com)"
+	@echo "  CLOUDFRONT_ID        Admin Console CloudFront ID (optional; auto-discovered)"

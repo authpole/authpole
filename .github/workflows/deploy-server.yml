@@ -23,12 +23,13 @@ concurrency:
 env:
   AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
   S3_BUCKET: ${{ vars.S3_BUCKET || 'authpole-production-storage' }}
-  ASG_NAME: ${{ vars.ASG_NAME || 'authpole-asg' }}
-  WARMUP_SECONDS: ${{ vars.WARMUP_SECONDS || '15' }}
+  LAMBDA_FUNCTION_NAME: ${{ vars.LAMBDA_FUNCTION_NAME || 'authpole-server' }}
+  LAMBDA_ARCH: ${{ vars.LAMBDA_ARCH || 'arm64' }}
+  LAMBDA_S3_KEY: "bin/authpole-lambda.zip"
 
 jobs:
   deploy:
-    name: Build & Deploy Auth Pole Server (S3 + ASG Refresh)
+    name: Build & Deploy Auth Pole Lambda (S3 + Lambda Update)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -40,11 +41,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Cross-compile Linux amd64 binary
+      - name: Cross-compile AWS Lambda bootstrap package
         run: |
           mkdir -p bin
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o bin/authpole-linux ./cmd/server
-          ls -lh bin/authpole-linux
+          GOOS=linux GOARCH=${LAMBDA_ARCH} CGO_ENABLED=0 go build -tags lambda.norpc -ldflags="-s -w" -o bin/bootstrap ./cmd/lambda
+          zip -j bin/authpole-lambda.zip bin/bootstrap
+          ls -lh bin/bootstrap bin/authpole-lambda.zip
 
       - name: Determine AWS auth mode
         id: aws-auth
@@ -72,32 +74,26 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Upload Linux binary to S3
+      - name: Upload Lambda zip package to S3
         run: |
-          aws s3 cp bin/authpole-linux \
-            "s3://${S3_BUCKET}/bin/authpole-linux" \
+          aws s3 cp bin/authpole-lambda.zip \
+            "s3://${S3_BUCKET}/${LAMBDA_S3_KEY}" \
             --region "${AWS_REGION}"
 
-      - name: Trigger Auto Scaling Group rolling instance refresh
+      - name: Update AWS Lambda function code
         run: |
-          aws autoscaling cancel-instance-refresh \
-            --auto-scaling-group-name "${ASG_NAME}" \
-            --region "${AWS_REGION}" 2>/dev/null || true
-
-          for i in $(seq 1 45); do
-            STATUS=$(aws autoscaling describe-instance-refreshes \
-              --auto-scaling-group-name "${ASG_NAME}" \
+          if aws lambda get-function --function-name "${LAMBDA_FUNCTION_NAME}" --region "${AWS_REGION}" >/dev/null 2>&1; then
+            aws lambda update-function-code \
+              --function-name "${LAMBDA_FUNCTION_NAME}" \
+              --s3-bucket "${S3_BUCKET}" \
+              --s3-key "${LAMBDA_S3_KEY}" \
               --region "${AWS_REGION}" \
-              --query "InstanceRefreshes[?Status=='InProgress' || Status=='Cancelling' || Status=='Pending'] | [0].Status" \
-              --output text 2>/dev/null || echo "None")
-            if [ -z "$STATUS" ] || [ "$STATUS" = "None" ]; then
-              break
-            fi
-            echo "Waiting for active refresh status '${STATUS}' to clear (attempt ${i}/45)..."
-            sleep 3
-          done
-
-          aws autoscaling start-instance-refresh \
-            --auto-scaling-group-name "${ASG_NAME}" \
-            --region "${AWS_REGION}" \
-            --preferences "{\"MinHealthyPercentage\": 50, \"InstanceWarmup\": ${WARMUP_SECONDS}}"
+              --no-cli-pager
+            aws lambda wait function-updated-v2 \
+              --function-name "${LAMBDA_FUNCTION_NAME}" \
+              --region "${AWS_REGION}"
+            echo "✅ Lambda function '${LAMBDA_FUNCTION_NAME}' updated successfully."
+          else
+            echo "ℹ️ Lambda function '${LAMBDA_FUNCTION_NAME}' does not exist yet."
+            echo "   Package uploaded to s3://${S3_BUCKET}/${LAMBDA_S3_KEY} — run the Terraform workflow with apply=true to create the Lambda function."
+          fi
