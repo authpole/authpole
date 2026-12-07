@@ -1,4 +1,4 @@
-name: Terraform Validation
+name: Terraform Infrastructure
 
 on:
   push:
@@ -11,13 +11,30 @@ on:
     paths:
       - "terraform/**"
       - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Run terraform apply (requires remote S3 state & IAM permissions)"
+        type: boolean
+        required: true
+        default: false
 
 permissions:
+  id-token: write
   contents: read
 
+concurrency:
+  group: terraform-infra
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  TF_STATE_BUCKET: ${{ vars.S3_BUCKET || 'authpole-production-storage' }}
+  TF_STATE_KEY: "terraform/terraform.tfstate"
+
 jobs:
-  validate:
-    name: Terraform Fmt & Validate
+  terraform:
+    name: Terraform Validate / Plan / Apply
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -34,7 +51,60 @@ jobs:
       - name: Terraform Format Check
         run: terraform fmt -check -recursive
 
-      - name: Terraform Validate
+      - name: Terraform Static Validate
         run: |
           terraform init -backend=false -input=false
           terraform validate
+
+      - name: Determine AWS auth mode
+        id: aws-auth
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -n "${AWS_ROLE_ARN}" ]; then
+            echo "use_oidc=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_oidc=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.aws-auth.outputs.use_oidc == 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure AWS credentials (Access Keys)
+        if: steps.aws-auth.outputs.use_oidc != 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Check remote S3 state accessibility
+        id: state-check
+        run: |
+          if aws s3api head-object --bucket "${TF_STATE_BUCKET}" --key "${TF_STATE_KEY}" --region "${AWS_REGION}" 2>/dev/null; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "✅ Remote state found at s3://${TF_STATE_BUCKET}/${TF_STATE_KEY}"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ Remote state not yet accessible at s3://${TF_STATE_BUCKET}/${TF_STATE_KEY} (migrate local state and grant S3 read access to run CI plan/apply)."
+          fi
+
+      - name: Terraform Init & Plan (Remote State)
+        if: steps.state-check.outputs.ready == 'true'
+        run: |
+          terraform init -reconfigure -input=false
+          terraform plan -input=false -out=tfplan
+
+      - name: Require accessible remote state for apply
+        if: github.event_name == 'workflow_dispatch' && inputs.apply == true && steps.state-check.outputs.ready != 'true'
+        run: |
+          echo "❌ Cannot run terraform apply: remote state at s3://${TF_STATE_BUCKET}/${TF_STATE_KEY} is missing or inaccessible."
+          exit 1
+
+      - name: Terraform Apply
+        if: github.event_name == 'workflow_dispatch' && inputs.apply == true && steps.state-check.outputs.ready == 'true'
+        run: terraform apply -input=false -auto-approve tfplan
