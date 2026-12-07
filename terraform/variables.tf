@@ -34,6 +34,12 @@ variable "admin_subdomain" {
   default     = "authpole-admin.swii.sh"
 }
 
+variable "site_subdomain" {
+  description = "Domain name for Authpole Product Website"
+  type        = string
+  default     = "useauthpole.swii.sh"
+}
+
 variable "manage_dns" {
   description = "Set to true if using AWS Route53 for automated DNS validation and routing record creation"
   type        = bool

@@ -25,3 +25,17 @@ resource "aws_route53_record" "admin_subdomain" {
     evaluate_target_health = false
   }
 }
+
+# Route53 Alias Record for Authpole Product Website (useauthpole.swii.sh -> CloudFront)
+resource "aws_route53_record" "site_subdomain" {
+  count   = var.manage_dns ? 1 : 0
+  zone_id = data.aws_route53_zone.primary[0].zone_id
+  name    = var.site_subdomain
+  type    = "A"
+
+  alias {
+    name                   = aws_cloudfront_distribution.site_cdn.domain_name
+    zone_id                = aws_cloudfront_distribution.site_cdn.hosted_zone_id
+    evaluate_target_health = false
+  }
+}

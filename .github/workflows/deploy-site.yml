@@ -9,21 +9,22 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
   id-token: write
+  contents: read
 
 concurrency:
   group: deploy-site
   cancel-in-progress: false
 
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  SITE_S3_BUCKET: ${{ vars.SITE_S3_BUCKET || 'useauthpole.swii.sh' }}
+  SITE_CLOUDFRONT_ID: ${{ vars.SITE_CLOUDFRONT_ID }}
+
 jobs:
-  deploy-pages:
-    name: Deploy Product Site to GitHub Pages
+  deploy:
+    name: Sync Product Site to S3 & Invalidate CloudFront
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,30 +36,6 @@ jobs:
 
       - name: Validate Product Site JS syntax
         run: node --check web/site/js/site.js
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload web/site artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: web/site
-
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-
-  deploy-s3:
-    name: Sync Product Site to S3 & CloudFront (Optional)
-    if: ${{ vars.SITE_S3_BUCKET != '' }}
-    runs-on: ubuntu-latest
-    env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
-      SITE_S3_BUCKET: ${{ vars.SITE_S3_BUCKET }}
-      SITE_CLOUDFRONT_ID: ${{ vars.SITE_CLOUDFRONT_ID }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
 
       - name: Determine AWS auth mode
         id: aws-auth
@@ -94,10 +71,19 @@ jobs:
             --cache-control "no-cache, no-store, must-revalidate"
 
       - name: Invalidate CloudFront cache
-        if: ${{ env.SITE_CLOUDFRONT_ID != '' }}
         run: |
-          aws cloudfront create-invalidation \
-            --distribution-id "${SITE_CLOUDFRONT_ID}" \
-            --paths "/*" \
-            --query 'Invalidation.{ID:Id,Status:Status}' \
-            --output table
+          DIST_ID="${SITE_CLOUDFRONT_ID}"
+          if [ -z "${DIST_ID}" ]; then
+            DIST_ID=$(aws cloudfront list-distributions \
+              --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_S3_BUCKET}')].Id | [0]" \
+              --output text 2>/dev/null || echo "")
+          fi
+          if [ -n "${DIST_ID}" ] && [ "${DIST_ID}" != "None" ]; then
+            aws cloudfront create-invalidation \
+              --distribution-id "${DIST_ID}" \
+              --paths "/*" \
+              --query 'Invalidation.{ID:Id,Status:Status}' \
+              --output table
+          else
+            echo "⚠️ CloudFront distribution ID not found for ${SITE_S3_BUCKET}; skipping invalidation."
+          fi

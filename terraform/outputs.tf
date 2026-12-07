@@ -18,6 +18,26 @@ output "cloudfront_domain_name" {
   value       = aws_cloudfront_distribution.admin_ui_cdn.domain_name
 }
 
+output "site_url" {
+  description = "Production Authpole Product Website HTTPS URL"
+  value       = "https://${var.site_subdomain}"
+}
+
+output "site_s3_bucket_name" {
+  description = "AWS S3 Bucket name for Authpole Product Website"
+  value       = aws_s3_bucket.site_bucket.id
+}
+
+output "site_cloudfront_id" {
+  description = "CloudFront Distribution ID for Product Website"
+  value       = aws_cloudfront_distribution.site_cdn.id
+}
+
+output "site_cloudfront_domain_name" {
+  description = "CloudFront CDN domain name for Product Website"
+  value       = aws_cloudfront_distribution.site_cdn.domain_name
+}
+
 output "acm_certificate_arn" {
   description = "ACM SSL/TLS Certificate ARN"
   value       = aws_acm_certificate.domain_cert.arn

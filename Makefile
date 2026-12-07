@@ -1,6 +1,6 @@
 # Authpole Master Makefile
 
-.PHONY: all build build-go build-linux test build-docker run-local stop-local build-unikraft deploy-terraform deploy-server deploy-admin deploy logs clean help
+.PHONY: all build build-go build-linux test build-docker run-local stop-local build-unikraft deploy-terraform deploy-server deploy-admin deploy-site deploy logs clean help
 
 BINARY_NAME=authpole
 BUILD_DIR=bin
@@ -8,12 +8,14 @@ DOCKER_IMAGE=authpole:latest
 KRAFT_TARGET=qemu/x86_64
 
 # AWS deployment config (override via environment or make args)
-AWS_REGION        ?= us-east-1
-S3_BUCKET         ?= authpole-production-storage
-ASG_NAME          ?= authpole-asg
-ADMIN_S3_BUCKET   ?= authpole-admin.swii.sh
-CLOUDFRONT_ID     ?= E36APV6PTPMVQK
-WARMUP_SECONDS    ?= 15
+AWS_REGION         ?= us-east-1
+S3_BUCKET          ?= authpole-production-storage
+ASG_NAME           ?= authpole-asg
+ADMIN_S3_BUCKET    ?= authpole-admin.swii.sh
+CLOUDFRONT_ID      ?= E36APV6PTPMVQK
+SITE_S3_BUCKET     ?= useauthpole.swii.sh
+SITE_CLOUDFRONT_ID ?=
+WARMUP_SECONDS     ?= 15
 
 all: build-go test
 
@@ -152,8 +154,37 @@ deploy-admin:
 		--output table
 	@echo "✅ Admin UI deployed to https://authpole-admin.swii.sh"
 
-## deploy: Full deployment — server + admin UI
-deploy: deploy-server deploy-admin
+## deploy-site: Sync product website assets to S3 and invalidate CloudFront cache
+deploy-site:
+	@echo "🌐 Deploying Product Website to S3 + CloudFront..."
+	@echo ""
+	@echo "📦 Step 1/2 — Syncing assets to S3..."
+	aws s3 sync web/site/ s3://$(SITE_S3_BUCKET)/ \
+		--region $(AWS_REGION) \
+		--delete \
+		--cache-control "no-cache, no-store, must-revalidate"
+	@echo "✅ Assets synced."
+	@echo ""
+	@echo "🌐 Step 2/2 — Invalidating CloudFront cache..."
+	@DIST_ID="$(SITE_CLOUDFRONT_ID)"; \
+	if [ -z "$$DIST_ID" ]; then \
+		DIST_ID=$$(aws cloudfront list-distributions \
+			--query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '$(SITE_S3_BUCKET)')].Id | [0]" \
+			--output text 2>/dev/null || echo ""); \
+	fi; \
+	if [ -n "$$DIST_ID" ] && [ "$$DIST_ID" != "None" ]; then \
+		aws cloudfront create-invalidation \
+			--distribution-id "$$DIST_ID" \
+			--paths "/*" \
+			--query 'Invalidation.{ID:Id,Status:Status}' \
+			--output table; \
+	else \
+		echo "⚠️ CloudFront distribution ID not found for $(SITE_S3_BUCKET); skipping invalidation."; \
+	fi
+	@echo "✅ Product Website deployed to https://$(SITE_S3_BUCKET)"
+
+## deploy: Full deployment — server + admin UI + product website
+deploy: deploy-server deploy-admin deploy-site
 
 ## logs: Tail live server logs from CloudWatch
 logs:
@@ -210,7 +241,8 @@ help:
 	@echo "AWS deployment targets:"
 	@echo "  deploy-server     Build + upload to S3 + rolling instance refresh + tail logs"
 	@echo "  deploy-admin      Sync admin UI to S3 + CloudFront invalidation"
-	@echo "  deploy            Full deploy (server + admin UI)"
+	@echo "  deploy-site       Sync product website to S3 + CloudFront invalidation"
+	@echo "  deploy            Full deploy (server + admin UI + product website)"
 	@echo "  deploy-terraform  Plan Terraform infrastructure changes"
 	@echo "  logs              Tail live server logs from CloudWatch"
 	@echo ""
@@ -223,5 +255,7 @@ help:
 	@echo "Variables (override with make VAR=value):"
 	@echo "  AWS_REGION        AWS region (default: us-east-1)"
 	@echo "  S3_BUCKET         S3 bucket name (default: authpole-production-storage)"
+	@echo "  SITE_S3_BUCKET    Product website S3 bucket (default: useauthpole.swii.sh)"
+	@echo "  SITE_CLOUDFRONT_ID Product website CloudFront ID (optional; auto-discovered)"
 	@echo "  ASG_NAME          Auto Scaling Group name (default: authpole-asg)"
-	@echo "  WARMUP_SECONDS    Instance warmup time in seconds (default: 120)"
+	@echo "  WARMUP_SECONDS    Instance warmup time in seconds (default: 15)"
