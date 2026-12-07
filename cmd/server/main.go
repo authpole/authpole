@@ -151,14 +151,14 @@ func seedInitialData(store storage.Storage, c *cache.MemoryCache) {
 				"http://127.0.0.1:3000",
 				"http://127.0.0.1:3000/callback.html",
 				"http://localhost:8080/admin/",
-				"https://authpole-admin.swii.sh",
-				"https://authpole-admin.swii.sh/callback.html",
+				"https://console.authpole.com",
+				"https://console.authpole.com/callback.html",
 			},
 			AllowedOrigins: []string{
 				"http://localhost:3000",
 				"http://127.0.0.1:3000",
 				"http://localhost:8080",
-				"https://authpole-admin.swii.sh",
+				"https://console.authpole.com",
 			},
 			AllowedIDPs: []string{"google", "github"},
 			Scopes:      []string{"openid", "profile", "email"},
@@ -328,15 +328,15 @@ func seedInitialData(store storage.Storage, c *cache.MemoryCache) {
 				"http://localhost:3000",
 				"http://127.0.0.1:3000",
 				"http://localhost:8080",
-				"https://authpole-admin.swii.sh",
+				"https://console.authpole.com",
 			})
 			ensureSlice(&adminApp.RedirectURIs, []string{
 				"http://localhost:3000",
 				"http://localhost:3000/callback.html",
 				"http://127.0.0.1:3000",
 				"http://127.0.0.1:3000/callback.html",
-				"https://authpole-admin.swii.sh",
-				"https://authpole-admin.swii.sh/callback.html",
+				"https://console.authpole.com",
+				"https://console.authpole.com/callback.html",
 			})
 
 			if changed {

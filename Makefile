@@ -11,9 +11,9 @@ KRAFT_TARGET=qemu/x86_64
 AWS_REGION         ?= us-east-1
 S3_BUCKET          ?= authpole-production-storage
 ASG_NAME           ?= authpole-asg
-ADMIN_S3_BUCKET    ?= authpole-admin.swii.sh
-CLOUDFRONT_ID      ?= E36APV6PTPMVQK
-SITE_S3_BUCKET     ?= useauthpole.swii.sh
+ADMIN_S3_BUCKET    ?= console.authpole.com
+CLOUDFRONT_ID      ?=
+SITE_S3_BUCKET     ?= authpole.com
 SITE_CLOUDFRONT_ID ?=
 WARMUP_SECONDS     ?= 15
 
@@ -147,12 +147,22 @@ deploy-admin:
 	@echo "✅ Assets synced."
 	@echo ""
 	@echo "🌐 Step 2/2 — Invalidating CloudFront cache..."
-	aws cloudfront create-invalidation \
-		--distribution-id $(CLOUDFRONT_ID) \
-		--paths "/*" \
-		--query 'Invalidation.{ID:Id,Status:Status}' \
-		--output table
-	@echo "✅ Admin UI deployed to https://authpole-admin.swii.sh"
+	@DIST_ID="$(CLOUDFRONT_ID)"; \
+	if [ -z "$$DIST_ID" ]; then \
+		DIST_ID=$$(aws cloudfront list-distributions \
+			--query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '$(ADMIN_S3_BUCKET)')].Id | [0]" \
+			--output text 2>/dev/null || echo ""); \
+	fi; \
+	if [ -n "$$DIST_ID" ] && [ "$$DIST_ID" != "None" ]; then \
+		aws cloudfront create-invalidation \
+			--distribution-id "$$DIST_ID" \
+			--paths "/*" \
+			--query 'Invalidation.{ID:Id,Status:Status}' \
+			--output table; \
+	else \
+		echo "⚠️ CloudFront distribution ID not found for $(ADMIN_S3_BUCKET); skipping invalidation."; \
+	fi
+	@echo "✅ Admin UI deployed to https://$(ADMIN_S3_BUCKET)"
 
 ## deploy-site: Sync product website assets to S3 and invalidate CloudFront cache
 deploy-site:
@@ -255,7 +265,9 @@ help:
 	@echo "Variables (override with make VAR=value):"
 	@echo "  AWS_REGION        AWS region (default: us-east-1)"
 	@echo "  S3_BUCKET         S3 bucket name (default: authpole-production-storage)"
-	@echo "  SITE_S3_BUCKET    Product website S3 bucket (default: useauthpole.swii.sh)"
+	@echo "  SITE_S3_BUCKET    Product website S3 bucket (default: authpole.com)"
 	@echo "  SITE_CLOUDFRONT_ID Product website CloudFront ID (optional; auto-discovered)"
+	@echo "  ADMIN_S3_BUCKET   Admin Console S3 bucket (default: console.authpole.com)"
+	@echo "  CLOUDFRONT_ID     Admin Console CloudFront ID (optional; auto-discovered)"
 	@echo "  ASG_NAME          Auto Scaling Group name (default: authpole-asg)"
 	@echo "  WARMUP_SECONDS    Instance warmup time in seconds (default: 15)"

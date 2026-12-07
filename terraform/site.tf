@@ -1,4 +1,4 @@
-# S3 Bucket for Product Website Static Hosting (useauthpole.swii.sh)
+# S3 Bucket for Product Website Static Hosting (authpole.com)
 resource "aws_s3_bucket" "site_bucket" {
   bucket = var.site_subdomain
 
@@ -46,7 +46,7 @@ resource "aws_s3_bucket_policy" "site_policy" {
   })
 }
 
-# CloudFront CDN Distribution for useauthpole.swii.sh
+# CloudFront CDN Distribution for authpole.com
 resource "aws_cloudfront_distribution" "site_cdn" {
   enabled             = true
   is_ipv6_enabled     = true

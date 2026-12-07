@@ -46,7 +46,7 @@ resource "aws_s3_bucket_policy" "admin_ui_policy" {
   })
 }
 
-# CloudFront CDN Distribution for authpole-admin.swii.sh
+# CloudFront CDN Distribution for console.authpole.com
 resource "aws_cloudfront_distribution" "admin_ui_cdn" {
   enabled             = true
   is_ipv6_enabled     = true

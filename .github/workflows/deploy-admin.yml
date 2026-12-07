@@ -18,8 +18,8 @@ concurrency:
 
 env:
   AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
-  ADMIN_S3_BUCKET: ${{ vars.ADMIN_S3_BUCKET || 'authpole-admin.swii.sh' }}
-  CLOUDFRONT_ID: ${{ vars.CLOUDFRONT_ID || 'E36APV6PTPMVQK' }}
+  ADMIN_S3_BUCKET: ${{ vars.ADMIN_S3_BUCKET || 'console.authpole.com' }}
+  CLOUDFRONT_ID: ${{ vars.CLOUDFRONT_ID }}
 
 jobs:
   deploy:
@@ -73,10 +73,19 @@ jobs:
             --cache-control "no-cache, no-store, must-revalidate"
 
       - name: Invalidate CloudFront cache
-        if: ${{ env.CLOUDFRONT_ID != '' }}
         run: |
-          aws cloudfront create-invalidation \
-            --distribution-id "${CLOUDFRONT_ID}" \
-            --paths "/*" \
-            --query 'Invalidation.{ID:Id,Status:Status}' \
-            --output table
+          DIST_ID="${CLOUDFRONT_ID}"
+          if [ -z "${DIST_ID}" ]; then
+            DIST_ID=$(aws cloudfront list-distributions \
+              --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${ADMIN_S3_BUCKET}')].Id | [0]" \
+              --output text 2>/dev/null || echo "")
+          fi
+          if [ -n "${DIST_ID}" ] && [ "${DIST_ID}" != "None" ]; then
+            aws cloudfront create-invalidation \
+              --distribution-id "${DIST_ID}" \
+              --paths "/*" \
+              --query 'Invalidation.{ID:Id,Status:Status}' \
+              --output table
+          else
+            echo "⚠️ CloudFront distribution ID not found for ${ADMIN_S3_BUCKET}; skipping invalidation."
+          fi

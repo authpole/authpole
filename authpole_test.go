@@ -266,7 +266,7 @@ func TestTokenEndpointIsNotWildcardCORS(t *testing.T) {
 }
 
 // TestAdminAPICORSPreflight ensures decoupled Admin Console origins (like
-// authpole-admin.swii.sh or localhost:3000) receive CORS headers on OPTIONS
+// console.authpole.com or localhost:3000) receive CORS headers on OPTIONS
 // preflights for /api/v1/* endpoints, including X-Expected-Audience.
 func TestAdminAPICORSPreflight(t *testing.T) {
 	provider := newProvider(t)
@@ -280,7 +280,7 @@ func TestAdminAPICORSPreflight(t *testing.T) {
 			t.Fatalf("request build failed: %v", err)
 		}
 		req.Host = "acme.example.test"
-		req.Header.Set("Origin", "https://authpole-admin.swii.sh")
+		req.Header.Set("Origin", "https://console.authpole.com")
 		req.Header.Set("Access-Control-Request-Method", "POST")
 		req.Header.Set("Access-Control-Request-Headers", "Authorization, X-Organization-ID, X-Expected-Audience")
 

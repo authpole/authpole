@@ -47,7 +47,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Default API host: saved host -> localhost:8080 if local -> production host
   const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
   const savedHost = localStorage.getItem('authpole_api_host');
-  const initialHost = savedHost || (isLocalHost ? 'http://localhost:8080' : 'https://authpole.swii.sh');
+  const initialHost = savedHost || (isLocalHost ? 'http://localhost:8080' : 'https://access.authpole.com');
   apiHostInput.value = initialHost;
   if (loginApiHostInput) loginApiHostInput.value = initialHost;
 

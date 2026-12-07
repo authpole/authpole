@@ -19,25 +19,25 @@ variable "environment" {
 variable "domain_name" {
   description = "Primary root domain name"
   type        = string
-  default     = "swii.sh"
+  default     = "authpole.com"
 }
 
 variable "api_subdomain" {
   description = "Domain name for Authpole Server API"
   type        = string
-  default     = "authpole.swii.sh"
+  default     = "access.authpole.com"
 }
 
 variable "admin_subdomain" {
   description = "Domain name for Authpole Admin Console UI"
   type        = string
-  default     = "authpole-admin.swii.sh"
+  default     = "console.authpole.com"
 }
 
 variable "site_subdomain" {
   description = "Domain name for Authpole Product Website"
   type        = string
-  default     = "useauthpole.swii.sh"
+  default     = "authpole.com"
 }
 
 variable "manage_dns" {

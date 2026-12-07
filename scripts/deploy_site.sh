@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-BUCKET_NAME="useauthpole.swii.sh"
+BUCKET_NAME="authpole.com"
 DISTRIBUTION_ID=$(aws cloudfront list-distributions --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${BUCKET_NAME}')].Id | [0]" --output text 2>/dev/null || echo "")
 
 echo "🚀 Deploying Product Website to S3 Bucket s3://${BUCKET_NAME}..."

@@ -63,7 +63,7 @@ func main() {
 		keyPair, _ := crypto.GenerateRSAKeyPair("default", "")
 		claims := &models.AuthClaims{
 			Subject:        spiffeID,
-			Issuer:         "https://authpole.swii.sh/organizations/default",
+			Issuer:         "https://access.authpole.com/organizations/default",
 			Audience:       models.Audience{"spiffe://authpole.local/ns/default"},
 			OrganizationID: "default",
 			WorkloadID:     "payment_service",

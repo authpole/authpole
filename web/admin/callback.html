@@ -118,7 +118,8 @@
       const urlParams = new URLSearchParams(window.location.search);
       const code = urlParams.get('code');
       const tenant = urlParams.get('organization') || urlParams.get('tenant') || 'default';
-      const apiHost = localStorage.getItem('authpole_api_host') || 'http://localhost:8080';
+      const isLocalHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      const apiHost = localStorage.getItem('authpole_api_host') || (isLocalHost ? 'http://localhost:8080' : 'https://access.authpole.com');
 
       const showError = (msg) => {
         document.getElementById('spinner').style.display = 'none';

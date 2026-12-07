@@ -18,7 +18,7 @@ concurrency:
 
 env:
   AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
-  SITE_S3_BUCKET: ${{ vars.SITE_S3_BUCKET || 'useauthpole.swii.sh' }}
+  SITE_S3_BUCKET: ${{ vars.SITE_S3_BUCKET || 'authpole.com' }}
   SITE_CLOUDFRONT_ID: ${{ vars.SITE_CLOUDFRONT_ID }}
 
 jobs:

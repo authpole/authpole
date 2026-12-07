@@ -1,4 +1,4 @@
-# Route53 Alias Record for Authpole Server API (authpole.swii.sh -> ALB)
+# Route53 Alias Record for Authpole Server API (access.authpole.com -> ALB)
 resource "aws_route53_record" "api_subdomain" {
   count   = var.manage_dns ? 1 : 0
   zone_id = data.aws_route53_zone.primary[0].zone_id
@@ -12,7 +12,7 @@ resource "aws_route53_record" "api_subdomain" {
   }
 }
 
-# Route53 Alias Record for Authpole Admin Console UI (authpole-admin.swii.sh -> CloudFront)
+# Route53 Alias Record for Authpole Admin Console UI (console.authpole.com -> CloudFront)
 resource "aws_route53_record" "admin_subdomain" {
   count   = var.manage_dns ? 1 : 0
   zone_id = data.aws_route53_zone.primary[0].zone_id
@@ -26,7 +26,7 @@ resource "aws_route53_record" "admin_subdomain" {
   }
 }
 
-# Route53 Alias Record for Authpole Product Website (useauthpole.swii.sh -> CloudFront)
+# Route53 Alias Record for Authpole Product Website (authpole.com -> CloudFront)
 resource "aws_route53_record" "site_subdomain" {
   count   = var.manage_dns ? 1 : 0
   zone_id = data.aws_route53_zone.primary[0].zone_id

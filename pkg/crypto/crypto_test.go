@@ -34,7 +34,7 @@ func TestCryptoJWTAndJWKS(t *testing.T) {
 	// 3. Sign JWT
 	claims := &models.AuthClaims{
 		Subject:        "user_123",
-		Issuer:         "https://authpole.swii.sh/organizations/" + orgID,
+		Issuer:         "https://access.authpole.com/organizations/" + orgID,
 		Audience:       models.Audience{appID},
 		OrganizationID: orgID,
 		AppID:          appID,

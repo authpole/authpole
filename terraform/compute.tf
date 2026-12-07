@@ -118,7 +118,7 @@ resource "aws_lb_listener" "http_listener" {
   }
 }
 
-# ALB HTTPS Listener (Port 443 with ACM Certificate for authpole.swii.sh)
+# ALB HTTPS Listener (Port 443 with ACM Certificate for access.authpole.com)
 resource "aws_lb_listener" "https_listener" {
   load_balancer_arn = aws_lb.authpole_alb.arn
   port              = 443

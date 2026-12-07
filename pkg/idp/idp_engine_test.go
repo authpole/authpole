@@ -393,8 +393,8 @@ func TestIssuerResolverOverridesDefault(t *testing.T) {
 
 	engine.SetIssuerResolver(nil)
 	t.Setenv("AUTHPOLE_ISSUER_BASE_URL", "")
-	if got := engine.IssuerFor("acme"); got != "https://authpole.swii.sh/organizations/acme" {
-		t.Fatalf("expected default issuer %q, got %q", "https://authpole.swii.sh/organizations/acme", got)
+	if got := engine.IssuerFor("acme"); got != "https://access.authpole.com/organizations/acme" {
+		t.Fatalf("expected default issuer %q, got %q", "https://access.authpole.com/organizations/acme", got)
 	}
 }
 
