@@ -178,7 +178,7 @@ func DefaultIssuerBaseURL() string {
 	if v := strings.TrimRight(os.Getenv("AUTHPOLE_ISSUER_BASE_URL"), "/"); v != "" {
 		return v
 	}
-	return "https://authpole.io"
+	return "https://authpole.swii.sh"
 }
 
 // DefaultIssuerFor derives a path-based per-tenant issuer under the base URL.

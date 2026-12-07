@@ -30,6 +30,7 @@ func NewServer(store storage.Storage, c *cache.MemoryCache) *Server {
 	admin := NewAdminHandler(store, c)
 	oidc := NewOIDCHandler(store, c, engine, admin)
 	spiffe := NewSPIFFEHandler(store, c, admin)
+	spiffe.engine = engine
 	// The engine doubles as the validator's key source, so a node that has just
 	// started can fetch verification keys on demand instead of rejecting every
 	// token until its cache happens to be warmed.

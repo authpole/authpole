@@ -154,7 +154,7 @@ func TestJWTSVIDIssuance(t *testing.T) {
 
 	claims := &models.AuthClaims{
 		Subject:        spiffeID,
-		Issuer:         "https://authpole.io/organizations/" + orgID,
+		Issuer:         "https://authpole.swii.sh/organizations/" + orgID,
 		Audience:       models.Audience{"spiffe://authpole.local/ns/default"},
 		OrganizationID: orgID,
 		WorkloadID:     workloadID,

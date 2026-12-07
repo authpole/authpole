@@ -9,6 +9,7 @@ import (
 
 	"github.com/authpole/authpole/pkg/cache"
 	"github.com/authpole/authpole/pkg/crypto"
+	"github.com/authpole/authpole/pkg/idp"
 	"github.com/authpole/authpole/pkg/models"
 	"github.com/authpole/authpole/pkg/spiffe"
 	"github.com/authpole/authpole/pkg/storage"
@@ -18,6 +19,7 @@ type SPIFFEHandler struct {
 	storage storage.Storage
 	cache   *cache.MemoryCache
 	admin   *AdminHandler
+	engine  *idp.IDPEngine
 }
 
 func NewSPIFFEHandler(store storage.Storage, c *cache.MemoryCache, admin *AdminHandler) *SPIFFEHandler {
@@ -153,9 +155,14 @@ func (h *SPIFFEHandler) IssueSVID(w http.ResponseWriter, r *http.Request) {
 		audience = fmt.Sprintf("spiffe://%s/ns/%s", "authpole.local", orgID)
 	}
 
+	issuer := idp.DefaultIssuerFor(orgID)
+	if h.engine != nil {
+		issuer = h.engine.IssuerFor(orgID)
+	}
+
 	claims := &models.AuthClaims{
 		Subject:        spiffeID,
-		Issuer:         fmt.Sprintf("https://authpole.io/organizations/%s", orgID),
+		Issuer:         issuer,
 		Audience:       models.Audience{audience},
 		OrganizationID: orgID,
 		WorkloadID:     workload.ID,
