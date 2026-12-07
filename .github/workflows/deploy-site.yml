@@ -19,6 +19,7 @@ concurrency:
 env:
   AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
   SITE_S3_BUCKET: ${{ vars.SITE_S3_BUCKET || 'authpole.com' }}
+  SITE_DOMAIN: ${{ vars.SITE_DOMAIN || 'authpole.com' }}
   SITE_CLOUDFRONT_ID: ${{ vars.SITE_CLOUDFRONT_ID }}
 
 jobs:
@@ -75,7 +76,7 @@ jobs:
           DIST_ID="${SITE_CLOUDFRONT_ID}"
           if [ -z "${DIST_ID}" ]; then
             DIST_ID=$(aws cloudfront list-distributions \
-              --query "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, '${SITE_S3_BUCKET}')].Id | [0]" \
+              --query "DistributionList.Items[?Aliases.Items && (contains(Aliases.Items, '${SITE_DOMAIN}') || contains(Aliases.Items, '${SITE_S3_BUCKET}'))].Id | [0]" \
               --output text 2>/dev/null || echo "")
           fi
           if [ -n "${DIST_ID}" ] && [ "${DIST_ID}" != "None" ]; then
@@ -85,5 +86,5 @@ jobs:
               --query 'Invalidation.{ID:Id,Status:Status}' \
               --output table
           else
-            echo "⚠️ CloudFront distribution ID not found for ${SITE_S3_BUCKET}; skipping invalidation."
+            echo "⚠️ CloudFront distribution ID not found for ${SITE_DOMAIN} (${SITE_S3_BUCKET}); skipping invalidation."
           fi

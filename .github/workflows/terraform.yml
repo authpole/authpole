@@ -1,0 +1,110 @@
+name: Terraform Infrastructure
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Run terraform apply (requires remote state migrated to S3)"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-infra
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  TF_STATE_BUCKET: ${{ vars.S3_BUCKET || 'authpole-production-storage' }}
+  TF_STATE_KEY: "terraform/terraform.tfstate"
+
+jobs:
+  terraform:
+    name: Terraform Plan / Apply
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.9"
+
+      - name: Determine AWS auth mode
+        id: aws-auth
+        env:
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -n "${AWS_ROLE_ARN}" ]; then
+            echo "use_oidc=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_oidc=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        if: steps.aws-auth.outputs.use_oidc == 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure AWS credentials (Access Keys)
+        if: steps.aws-auth.outputs.use_oidc != 'true'
+        uses: aws-actions/configure-aws-credentials@v6.3.2
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init & Validate
+        run: |
+          terraform init -input=false
+          terraform validate
+
+      - name: Check if Terraform remote state exists in S3
+        id: state-check
+        run: |
+          if aws s3api head-object --bucket "${TF_STATE_BUCKET}" --key "${TF_STATE_KEY}" --region "${AWS_REGION}" 2>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "✅ Found remote Terraform state at s3://${TF_STATE_BUCKET}/${TF_STATE_KEY}"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "⚠️ Remote Terraform state not found at s3://${TF_STATE_BUCKET}/${TF_STATE_KEY}."
+            echo "   Run 'cd terraform && terraform init -migrate-state' locally to upload existing state before applying via CI."
+          fi
+
+      - name: Terraform Plan
+        if: steps.state-check.outputs.exists == 'true'
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Require migrated remote state before apply
+        if: github.event_name == 'workflow_dispatch' && inputs.apply == true && steps.state-check.outputs.exists != 'true'
+        run: |
+          echo "❌ Refusing to run terraform apply because s3://${TF_STATE_BUCKET}/${TF_STATE_KEY} does not exist yet."
+          echo "   Migrate your local state first: cd terraform && terraform init -migrate-state"
+          exit 1
+
+      - name: Terraform Apply
+        if: github.event_name == 'workflow_dispatch' && inputs.apply == true && steps.state-check.outputs.exists == 'true'
+        run: terraform apply -input=false -auto-approve tfplan

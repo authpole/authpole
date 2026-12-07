@@ -84,17 +84,17 @@ jobs:
             --auto-scaling-group-name "${ASG_NAME}" \
             --region "${AWS_REGION}" 2>/dev/null || true
 
-          for i in $(seq 1 30); do
+          for i in $(seq 1 45); do
             STATUS=$(aws autoscaling describe-instance-refreshes \
               --auto-scaling-group-name "${ASG_NAME}" \
               --region "${AWS_REGION}" \
-              --query "InstanceRefreshes[0].Status" \
+              --query "InstanceRefreshes[?Status=='InProgress' || Status=='Cancelling' || Status=='Pending'] | [0].Status" \
               --output text 2>/dev/null || echo "None")
-            if [ "$STATUS" != "InProgress" ] && [ "$STATUS" != "Cancelling" ]; then
+            if [ -z "$STATUS" ] || [ "$STATUS" = "None" ]; then
               break
             fi
-            echo "Waiting for active refresh status '${STATUS}' to clear (attempt ${i}/30)..."
-            sleep 2
+            echo "Waiting for active refresh status '${STATUS}' to clear (attempt ${i}/45)..."
+            sleep 3
           done
 
           aws autoscaling start-instance-refresh \
