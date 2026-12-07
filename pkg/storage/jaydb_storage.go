@@ -24,8 +24,16 @@ import (
 )
 
 // JayDBStorage implements authpole's Storage interface using the embedded JayDB engine.
+//
+// Reads, writes, and deletes go directly to the underlying JayDB storage driver
+// rather than jaydb's db.DB cache manager: jaydb's built-in cache has no TTL and
+// no cross-instance invalidation, so in a multi-node deployment sharing S3,
+// updating an application (e.g. redirect_uris) on one node would otherwise leave
+// peer nodes serving the stale record indefinitely. Auth Pole's own MemoryCache
+// handles short-lived, TTL-bounded caching where appropriate.
 type JayDBStorage struct {
 	database db.DB
+	driver   jaydbStorage.Driver
 }
 
 // NewJayDBStorage wraps an existing JayDB database instance.
@@ -44,7 +52,7 @@ func NewMemoryStorage() (*JayDBStorage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open JayDB memory store: %w", err)
 	}
-	return NewJayDBStorage(database), nil
+	return &JayDBStorage{database: database, driver: drv}, nil
 }
 
 // NewFSStorage creates a filesystem-backed JayDB storage engine.
@@ -61,7 +69,7 @@ func NewFSStorage(dataDir string) (*JayDBStorage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open JayDB fs store: %w", err)
 	}
-	return NewJayDBStorage(database), nil
+	return &JayDBStorage{database: database, driver: drv}, nil
 }
 
 // NewS3Storage creates an AWS S3-backed JayDB storage engine using SigV4 AWS SDK v2 signing.
@@ -75,10 +83,29 @@ func NewS3Storage(bucketName, region, endpoint string) (*JayDBStorage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to open JayDB S3 store: %w", err)
 	}
-	return NewJayDBStorage(database), nil
+	return &JayDBStorage{database: database, driver: drv}, nil
 }
 
 func (s *JayDBStorage) Get(ctx context.Context, key string) (*models.StoredRecord, error) {
+	if s.driver != nil {
+		obj, err := s.driver.Get(ctx, key)
+		if err != nil {
+			if errors.Is(err, jaydbStorage.ErrNotFound) {
+				return nil, ErrNotFound
+			}
+			return nil, err
+		}
+		return &models.StoredRecord{
+			Key:     key,
+			Version: obj.ETag,
+			Data:    obj.Value,
+		}, nil
+	}
+
+	if cm := s.database.Cache(); cm != nil {
+		cm.Invalidate(key)
+	}
+
 	var data []byte
 	meta, err := s.database.Get(ctx, key, &data)
 	if err != nil {
@@ -96,6 +123,17 @@ func (s *JayDBStorage) Get(ctx context.Context, key string) (*models.StoredRecor
 }
 
 func (s *JayDBStorage) Put(ctx context.Context, key string, data []byte, expectedVersion string) (string, error) {
+	if s.driver != nil {
+		obj, err := s.driver.Put(ctx, key, data, expectedVersion)
+		if err != nil {
+			if errors.Is(err, jaydbStorage.ErrVersionMismatch) || errors.Is(err, jaydbStorage.ErrAlreadyExists) || errors.Is(err, jaydbStorage.ErrNotFound) {
+				return "", ErrVersionMismatch
+			}
+			return "", err
+		}
+		return obj.ETag, nil
+	}
+
 	var opts []db.PutOption
 	if expectedVersion != "" {
 		opts = append(opts, db.WithExpectedETag(expectedVersion))
@@ -113,6 +151,20 @@ func (s *JayDBStorage) Put(ctx context.Context, key string, data []byte, expecte
 }
 
 func (s *JayDBStorage) Delete(ctx context.Context, key string, expectedVersion string) error {
+	if s.driver != nil {
+		err := s.driver.Delete(ctx, key, expectedVersion)
+		if err != nil {
+			if errors.Is(err, jaydbStorage.ErrNotFound) {
+				return ErrNotFound
+			}
+			if errors.Is(err, jaydbStorage.ErrVersionMismatch) {
+				return ErrVersionMismatch
+			}
+			return err
+		}
+		return nil
+	}
+
 	var opts []db.DeleteOption
 	if expectedVersion != "" {
 		opts = append(opts, db.WithDeleteExpectedETag(expectedVersion))
@@ -133,6 +185,29 @@ func (s *JayDBStorage) Delete(ctx context.Context, key string, expectedVersion s
 }
 
 func (s *JayDBStorage) List(ctx context.Context, prefix string) ([]*models.StoredRecord, error) {
+	if s.driver != nil {
+		var records []*models.StoredRecord
+		cursor := ""
+		for {
+			metas, nextCursor, err := s.driver.List(ctx, prefix, jaydbStorage.ListOptions{Cursor: cursor})
+			if err != nil {
+				return nil, err
+			}
+			for _, m := range metas {
+				rec, err := s.Get(ctx, m.Key)
+				if err != nil {
+					continue
+				}
+				records = append(records, rec)
+			}
+			if nextCursor == "" {
+				break
+			}
+			cursor = nextCursor
+		}
+		return records, nil
+	}
+
 	items, err := s.database.List(ctx, prefix, 0)
 	if err != nil {
 		return nil, err

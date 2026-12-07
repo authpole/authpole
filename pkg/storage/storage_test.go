@@ -107,3 +107,56 @@ func testStorageOperations(t *testing.T, store storage.Storage) {
 		t.Fatalf("Expected ErrNotFound after delete, got: %v", err)
 	}
 }
+
+func TestJayDBStorageSharedBackingSeesUpdates(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "authpole_shared_storage_test")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	nodeA, err := storage.NewFSStorage(tempDir)
+	if err != nil {
+		t.Fatalf("Failed to create nodeA storage: %v", err)
+	}
+	defer nodeA.Close()
+
+	nodeB, err := storage.NewFSStorage(tempDir)
+	if err != nil {
+		t.Fatalf("Failed to create nodeB storage: %v", err)
+	}
+	defer nodeB.Close()
+
+	ctx := context.Background()
+	key := storage.AppKey("rakdan", "rakdan")
+
+	initial := []byte(`{"id":"rakdan","organization_id":"rakdan","redirect_uris":[]}`)
+	ver1, err := nodeA.Put(ctx, key, initial, "")
+	if err != nil {
+		t.Fatalf("nodeA initial put failed: %v", err)
+	}
+
+	// nodeB reads the initial record; jaydb's internal cache must not pin this version forever.
+	recB1, err := nodeB.Get(ctx, key)
+	if err != nil {
+		t.Fatalf("nodeB initial get failed: %v", err)
+	}
+	if string(recB1.Data) != string(initial) {
+		t.Fatalf("unexpected initial data on nodeB: %s", recB1.Data)
+	}
+
+	// nodeA updates redirect_uris.
+	updated := []byte(`{"id":"rakdan","organization_id":"rakdan","redirect_uris":["https://rakdan.swii.sh/_swiish/callback"]}`)
+	if _, err := nodeA.Put(ctx, key, updated, ver1); err != nil {
+		t.Fatalf("nodeA update put failed: %v", err)
+	}
+
+	// nodeB must immediately observe the updated record.
+	recB2, err := nodeB.Get(ctx, key)
+	if err != nil {
+		t.Fatalf("nodeB post-update get failed: %v", err)
+	}
+	if string(recB2.Data) != string(updated) {
+		t.Fatalf("nodeB returned stale record %s; want %s", recB2.Data, updated)
+	}
+}

@@ -516,3 +516,123 @@ func TestPortalAppPlatformIDPFallbackAndJWKSCacheInvalidation(t *testing.T) {
 		t.Fatalf("expected org JWKS cache to be invalidated and return >=2 keys, got %d", len(jwksAfter.Keys))
 	}
 }
+
+func TestMultiNodeRedirectURIUpdateImmediatelyAuthorized(t *testing.T) {
+	t.Setenv("AUTHPOLE_GOOGLE_CLIENT_ID", "platform-google-client")
+	t.Setenv("AUTHPOLE_GOOGLE_CLIENT_SECRET", "platform-google-secret")
+
+	dataDir := t.TempDir()
+	storeA, err := storage.NewFSStorage(dataDir)
+	if err != nil {
+		t.Fatalf("fs storage A: %v", err)
+	}
+	t.Cleanup(func() { _ = storeA.Close() })
+
+	storeB, err := storage.NewFSStorage(dataDir)
+	if err != nil {
+		t.Fatalf("fs storage B: %v", err)
+	}
+	t.Cleanup(func() { _ = storeB.Close() })
+
+	srvA := api.NewServer(storeA, cache.NewMemoryCache())
+	tsA := httptest.NewServer(srvA)
+	t.Cleanup(tsA.Close)
+
+	srvB := api.NewServer(storeB, cache.NewMemoryCache())
+	tsB := httptest.NewServer(srvB)
+	t.Cleanup(tsB.Close)
+
+	// Node A creates app without the callback URI yet.
+	createBody := `{"id":"rakdan","organization_id":"rakdan","client_id":"rakdan","public":true,"redirect_uris":[],"allowed_idps":["google"]}`
+	createReq, _ := http.NewRequest(http.MethodPost, tsA.URL+"/api/v1/apps", strings.NewReader(createBody))
+	createReq.Header.Set("X-Admin-Token", "authpole_admin_secret_token_123")
+	createReq.Header.Set("X-Organization-ID", "rakdan")
+	createReq.Header.Set("Content-Type", "application/json")
+	createResp, err := http.DefaultClient.Do(createReq)
+	if err != nil {
+		t.Fatalf("create app: %v", err)
+	}
+	createResp.Body.Close()
+	if createResp.StatusCode != http.StatusOK {
+		t.Fatalf("create app status = %d", createResp.StatusCode)
+	}
+
+	noRedirect := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	sum := sha256.Sum256([]byte("test-pkce-verifier-with-sufficient-entropy-0123456789abcdef"))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+
+	authQuery := url.Values{
+		"client_id":             {"rakdan"},
+		"redirect_uri":          {"https://rakdan.swii.sh/_swiish/callback"},
+		"response_type":         {"code"},
+		"scope":                 {"openid profile email"},
+		"state":                 {"st_1"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+	}
+
+	// Node B hits /authorize before the redirect_uri is registered (fails as expected, warming any storage cache).
+	resp1, err := noRedirect.Get(tsB.URL + "/organizations/rakdan/oauth/v2/authorize?" + authQuery.Encode())
+	if err != nil {
+		t.Fatalf("authorize before update: %v", err)
+	}
+	resp1.Body.Close()
+	if resp1.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 before redirect_uri registered, got %d", resp1.StatusCode)
+	}
+
+	// Node A updates the app to authorize https://rakdan.swii.sh/_swiish/callback.
+	updateBody := `{"id":"rakdan","organization_id":"rakdan","client_id":"rakdan","public":true,"redirect_uris":["https://rakdan.swii.sh/_swiish/callback"],"allowed_idps":["google"]}`
+	updateReq, _ := http.NewRequest(http.MethodPost, tsA.URL+"/api/v1/apps", strings.NewReader(updateBody))
+	updateReq.Header.Set("X-Admin-Token", "authpole_admin_secret_token_123")
+	updateReq.Header.Set("X-Organization-ID", "rakdan")
+	updateReq.Header.Set("Content-Type", "application/json")
+	updateResp, err := http.DefaultClient.Do(updateReq)
+	if err != nil {
+		t.Fatalf("update app: %v", err)
+	}
+	updateResp.Body.Close()
+	if updateResp.StatusCode != http.StatusOK {
+		t.Fatalf("update app status = %d", updateResp.StatusCode)
+	}
+
+	// Node B must immediately authorize the newly added redirect_uri.
+	resp2, err := noRedirect.Get(tsB.URL + "/organizations/rakdan/oauth/v2/authorize?" + authQuery.Encode())
+	if err != nil {
+		t.Fatalf("authorize after update: %v", err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusFound {
+		t.Fatalf("expected 302 after update on peer node, got %d", resp2.StatusCode)
+	}
+}
+
+func TestAdminAppsRejectsMismatchedOrganizationID(t *testing.T) {
+	store, err := storage.NewMemoryStorage()
+	if err != nil {
+		t.Fatalf("memory storage: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	srv := api.NewServer(store, cache.NewMemoryCache())
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	body := `{"id":"rakdan","organization_id":"rakdan","redirect_uris":["https://rakdan.swii.sh/_swiish/callback"]}`
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/apps", strings.NewReader(body))
+	req.Header.Set("X-Admin-Token", "authpole_admin_secret_token_123")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("post app: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 when organization_id mismatches target org, got %d", resp.StatusCode)
+	}
+}

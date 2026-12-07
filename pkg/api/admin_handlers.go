@@ -432,6 +432,9 @@ func (h *AdminHandler) HandleApps(w http.ResponseWriter, r *http.Request) {
 		}
 		if app.OrganizationID == "" {
 			app.OrganizationID = orgID
+		} else if app.OrganizationID != orgID {
+			h.renderError(w, fmt.Errorf("application organization_id %q does not match target organization %q", app.OrganizationID, orgID), http.StatusBadRequest)
+			return
 		}
 		if app.ClientID == "" {
 			app.ClientID = app.ID
@@ -539,6 +542,9 @@ func (h *AdminHandler) HandleIDPs(w http.ResponseWriter, r *http.Request) {
 		}
 		if item.OrganizationID == "" {
 			item.OrganizationID = orgID
+		} else if item.OrganizationID != orgID {
+			h.renderError(w, fmt.Errorf("identity provider organization_id %q does not match target organization %q", item.OrganizationID, orgID), http.StatusBadRequest)
+			return
 		}
 
 		expectedVersion := r.Header.Get("X-Expected-Version")
