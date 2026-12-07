@@ -6,13 +6,6 @@ terraform {
       version = "~> 5.0"
     }
   }
-
-  backend "s3" {
-    bucket  = "authpole-production-storage"
-    key     = "terraform/terraform.tfstate"
-    region  = "us-east-1"
-    encrypt = true
-  }
 }
 
 provider "aws" {
