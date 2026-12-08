@@ -81,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
     () => organizationSelect.value,
     () => localStorage.getItem('authpole_admin_token') || '',
     () => showCASConflictModal(),
-    () => requireAuthentication()
+    () => handleUnauthorized()
   );
 
   function escapeHtml(val) {
@@ -119,8 +119,30 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function decodeJWTPart(b64Url) {
-    const padded = b64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const base64 = b64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64.length % 4;
+    const padded = pad ? base64 + '='.repeat(4 - pad) : base64;
     return JSON.parse(atob(padded));
+  }
+
+  function isJWTExpired(token) {
+    if (!token || !token.includes('.')) return false;
+    try {
+      const parts = token.split('.');
+      if (parts.length !== 3) return true;
+      const payload = decodeJWTPart(parts[1]);
+      if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function clearAuthSession() {
+    localStorage.removeItem('authpole_admin_token');
+    localStorage.removeItem('authpole_id_token');
   }
 
   function getAuthenticatedUserProfile() {
@@ -136,10 +158,19 @@ document.addEventListener('DOMContentLoaded', () => {
       };
     }
 
+    if (isJWTExpired(token)) {
+      clearAuthSession();
+      return null;
+    }
+
     try {
       const parts = idToken.split('.');
       if (parts.length === 3) {
         const payload = decodeJWTPart(parts[1]);
+        if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+          clearAuthSession();
+          return null;
+        }
         return {
           name: payload.name || payload.preferred_username || payload.sub || 'Admin User',
           email: payload.email || `${payload.sub || 'admin'}@authpole.io`,
@@ -147,13 +178,11 @@ document.addEventListener('DOMContentLoaded', () => {
         };
       }
     } catch (_) {
-      return {
-        name: 'Admin Session',
-        email: 'bearer-token@authpole',
-        sub: 'static_admin'
-      };
+      clearAuthSession();
+      return null;
     }
 
+    clearAuthSession();
     return null;
   }
 
@@ -177,6 +206,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (authProfileView) authProfileView.classList.remove('hidden');
     if (loginScreenOverlay) loginScreenOverlay.classList.add('hidden');
     return true;
+  }
+
+  function handleUnauthorized() {
+    const hadToken = Boolean(localStorage.getItem('authpole_admin_token'));
+    clearAuthSession();
+    if (typeof closeModal === 'function') closeModal();
+    if (casConflictOverlay) casConflictOverlay.classList.add('hidden');
+    requireAuthentication();
+    if (hadToken) {
+      showToast('Session expired. Please sign in again.', 'error');
+    }
   }
 
   function triggerOAuthLogin(idpHint = '') {
@@ -426,11 +466,13 @@ document.addEventListener('DOMContentLoaded', () => {
   async function fetchOrganizationsArray() {
     let orgs = [];
     const userProfile = getAuthenticatedUserProfile();
-    if (userProfile && userProfile.sub !== 'static_admin') {
+    if (!userProfile) return [];
+    if (userProfile.sub !== 'static_admin') {
       try {
         const { data: uOrgs } = await api.getUserOrganizations();
         orgs = uOrgs || [];
-      } catch (_) {
+      } catch (err) {
+        if (!getAuthenticatedUserProfile()) throw err;
         const { data } = await api.getOrganizations();
         orgs = data || [];
       }
