@@ -46,16 +46,13 @@ const (
 	// better.
 	authCodeTTL = 2 * time.Minute
 
-	// accessTokenTTL is intentionally short: an access token lives in a browser and
-	// cannot be revoked before it expires, so its lifetime IS its revocation window.
-	accessTokenTTL = 15 * time.Minute
+	// Access-, ID- and refresh-token lifetimes are not constants: they come from
+	// the TokenProfile attached to the app (see resolveTokenProfile), falling back
+	// to models.DefaultTokenProfile.
 
-	// idTokenTTL matches the access token; the ID token is consumed immediately by
-	// the client at login and never replayed against an API.
-	idTokenTTL = 15 * time.Minute
-
-	// refreshTokenTTL bounds the session a public client can silently extend.
-	refreshTokenTTL = 14 * 24 * time.Hour
+	// tokenProfileCacheTTL bounds how stale a node's view of a profile may be
+	// after another node edits it.
+	tokenProfileCacheTTL = 1 * time.Minute
 )
 
 // AuthState stores active authorization transaction state between Relying Party redirect and Upstream IDP callback.
@@ -111,8 +108,12 @@ type RefreshToken struct {
 	Scope          string             `json:"scope"`
 	Claims         *models.AuthClaims `json:"claims"`
 	FamilyID       string             `json:"family_id"`
-	CreatedAt      time.Time          `json:"created_at"`
-	ExpiresAt      time.Time          `json:"expires_at"`
+	// FamilyCreatedAt is when the interactive login that started this rotation
+	// chain happened. It is carried unchanged across rotations so a profile's
+	// absolute session cap (RefreshTokenMaxLifetime) can be enforced.
+	FamilyCreatedAt time.Time `json:"family_created_at,omitempty"`
+	CreatedAt       time.Time `json:"created_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
 }
 
 // IssuerFunc maps a tenant to its OIDC issuer identifier.
@@ -578,7 +579,11 @@ type TokenResponse struct {
 	RefreshToken string `json:"refresh_token,omitempty"`
 	TokenType    string `json:"token_type"`
 	ExpiresIn    int    `json:"expires_in"`
-	Scope        string `json:"scope,omitempty"`
+	// RefreshTokenExpiresIn is a non-standard but widely used extension (Entra
+	// ID, among others) telling the client how long the refresh token is valid,
+	// so it knows when a silent refresh will stop working.
+	RefreshTokenExpiresIn int    `json:"refresh_token_expires_in,omitempty"`
+	Scope                 string `json:"scope,omitempty"`
 }
 
 // Grant types supported by the token endpoint.
@@ -647,7 +652,8 @@ func (e *IDPEngine) exchangeAuthorizationCode(ctx context.Context, req TokenRequ
 		}
 	}
 
-	return e.issueTokens(ctx, app, authCode.Claims, authCode.Scope, authCode.Nonce, "")
+	// A fresh interactive login starts a new refresh-token family.
+	return e.issueTokens(ctx, app, authCode.Claims, authCode.Scope, authCode.Nonce, refreshFamily{})
 }
 
 // verifyPKCE checks the presented verifier against the stored challenge.
@@ -711,22 +717,62 @@ func (e *IDPEngine) exchangeRefreshToken(ctx context.Context, req TokenRequest) 
 		return nil, fmt.Errorf("invalid client credentials")
 	}
 
+	// Re-check the token against the app's CURRENT profile, not just the expiry
+	// stamped at mint time. An administrator who disables refresh tokens or
+	// shortens a lifetime expects it to bite on sessions already in flight - that
+	// is the whole point of refresh tokens being server-side and revocable.
+	profile, err := e.resolveTokenProfile(ctx, app)
+	if err != nil {
+		return nil, err
+	}
+	if !profile.RefreshTokenEnabled {
+		return nil, fmt.Errorf("refresh tokens are disabled for this application")
+	}
+	now := time.Now()
+	if now.After(stored.CreatedAt.Add(profile.RefreshTokenTTL())) {
+		return nil, fmt.Errorf("refresh token has expired")
+	}
+	family := refreshFamily{ID: stored.FamilyID, CreatedAt: stored.FamilyCreatedAt}
+	if family.CreatedAt.IsZero() {
+		// Records minted before profiles existed did not carry the family start;
+		// the token's own creation time is the best available lower bound.
+		family.CreatedAt = stored.CreatedAt
+	}
+	if max := profile.RefreshTokenMaxLifetime(); max > 0 && now.After(family.CreatedAt.Add(max)) {
+		return nil, fmt.Errorf("session has reached its maximum lifetime; sign in again")
+	}
+
 	// No nonce on a refresh: the nonce binds an ID token to an interactive login,
 	// and there is no user present here.
-	return e.issueTokens(ctx, app, stored.Claims, stored.Scope, "", stored.FamilyID)
+	return e.issueTokens(ctx, app, stored.Claims, stored.Scope, "", family)
 }
 
-// issueTokens mints an access token, an ID token and a rotating refresh token.
+// refreshFamily identifies a chain of rotated refresh tokens descending from one
+// interactive login. The zero value means "start a new family".
+type refreshFamily struct {
+	ID        string
+	CreatedAt time.Time
+}
+
+// issueTokens mints an access token, an ID token and - when the app's token
+// profile allows it - a rotating refresh token.
 func (e *IDPEngine) issueTokens(
 	ctx context.Context,
 	app *models.Application,
 	base *models.AuthClaims,
 	scope string,
 	nonce string,
-	familyID string,
+	family refreshFamily,
 ) (*TokenResponse, error) {
 	if base == nil {
 		return nil, fmt.Errorf("cannot issue tokens without upstream identity claims")
+	}
+
+	// Resolve the profile before signing anything, so a broken profile reference
+	// fails the request cleanly instead of after work has been done.
+	profile, err := e.resolveTokenProfile(ctx, app)
+	if err != nil {
+		return nil, err
 	}
 
 	orgID := app.OrganizationID
@@ -748,7 +794,7 @@ func (e *IDPEngine) issueTokens(
 	accessClaims.Scope = scope
 	accessClaims.IssuedAt = now.Unix()
 	accessClaims.NotBefore = now.Unix()
-	accessClaims.ExpiresAt = now.Add(accessTokenTTL).Unix()
+	accessClaims.ExpiresAt = now.Add(profile.AccessTokenTTL()).Unix()
 	accessClaims.Nonce = "" // a nonce belongs only to the ID token
 	if accessClaims.JTI, err = crypto.SecureToken("jti_"); err != nil {
 		return nil, fmt.Errorf("failed to generate token id: %w", err)
@@ -772,7 +818,7 @@ func (e *IDPEngine) issueTokens(
 	idClaims.Scope = ""
 	idClaims.IssuedAt = now.Unix()
 	idClaims.NotBefore = now.Unix()
-	idClaims.ExpiresAt = now.Add(idTokenTTL).Unix()
+	idClaims.ExpiresAt = now.Add(profile.IDTokenTTL()).Unix()
 	idClaims.Nonce = nonce
 	if idClaims.JTI, err = crypto.SecureToken("jti_"); err != nil {
 		return nil, fmt.Errorf("failed to generate token id: %w", err)
@@ -783,63 +829,120 @@ func (e *IDPEngine) issueTokens(
 		return nil, fmt.Errorf("failed to sign ID token: %w", err)
 	}
 
-	refreshToken, err := e.mintRefreshToken(ctx, app, base, scope, familyID)
-	if err != nil {
-		return nil, err
+	resp := &TokenResponse{
+		AccessToken: accessToken,
+		IDToken:     idToken,
+		TokenType:   "Bearer",
+		ExpiresIn:   int(profile.AccessTokenTTL().Seconds()),
+		Scope:       scope,
 	}
 
-	return &TokenResponse{
-		AccessToken:  accessToken,
-		IDToken:      idToken,
-		RefreshToken: refreshToken,
-		TokenType:    "Bearer",
-		ExpiresIn:    int(accessTokenTTL.Seconds()),
-		Scope:        scope,
-	}, nil
+	if profile.RefreshTokenEnabled {
+		refreshToken, expiresAt, err := e.mintRefreshToken(ctx, app, profile, base, scope, family)
+		if err != nil {
+			return nil, err
+		}
+		resp.RefreshToken = refreshToken
+		resp.RefreshTokenExpiresIn = int(time.Until(expiresAt).Seconds())
+	}
+
+	return resp, nil
 }
 
-// mintRefreshToken persists a new rotating refresh handle.
+// mintRefreshToken persists a new rotating refresh handle and returns it along
+// with its expiry.
 func (e *IDPEngine) mintRefreshToken(
 	ctx context.Context,
 	app *models.Application,
+	profile *models.TokenProfile,
 	base *models.AuthClaims,
 	scope string,
-	familyID string,
-) (string, error) {
+	family refreshFamily,
+) (string, time.Time, error) {
 	handle, err := crypto.SecureToken("rt_")
 	if err != nil {
-		return "", fmt.Errorf("failed to generate refresh token: %w", err)
-	}
-
-	if familyID == "" {
-		if familyID, err = crypto.SecureToken("rtf_"); err != nil {
-			return "", fmt.Errorf("failed to generate refresh token family: %w", err)
-		}
+		return "", time.Time{}, fmt.Errorf("failed to generate refresh token: %w", err)
 	}
 
 	now := time.Now()
+	if family.ID == "" {
+		if family.ID, err = crypto.SecureToken("rtf_"); err != nil {
+			return "", time.Time{}, fmt.Errorf("failed to generate refresh token family: %w", err)
+		}
+		family.CreatedAt = now
+	}
+	if family.CreatedAt.IsZero() {
+		family.CreatedAt = now
+	}
+
+	// Idle (sliding) expiry, clamped to the absolute session cap if one is set,
+	// so the last token in a chain never outlives the session it belongs to.
+	expiresAt := now.Add(profile.RefreshTokenTTL())
+	if max := profile.RefreshTokenMaxLifetime(); max > 0 {
+		if hardStop := family.CreatedAt.Add(max); hardStop.Before(expiresAt) {
+			expiresAt = hardStop
+		}
+	}
+
 	record := &RefreshToken{
-		Token:          handle,
-		OrganizationID: app.OrganizationID,
-		AppID:          app.ID,
-		ClientID:       app.ClientID,
-		Subject:        base.Subject,
-		Scope:          scope,
-		Claims:         base,
-		FamilyID:       familyID,
-		CreatedAt:      now,
-		ExpiresAt:      now.Add(refreshTokenTTL),
+		Token:           handle,
+		OrganizationID:  app.OrganizationID,
+		AppID:           app.ID,
+		ClientID:        app.ClientID,
+		Subject:         base.Subject,
+		Scope:           scope,
+		Claims:          base,
+		FamilyID:        family.ID,
+		FamilyCreatedAt: family.CreatedAt,
+		CreatedAt:       now,
+		ExpiresAt:       expiresAt,
 	}
 
 	payload, err := json.Marshal(record)
 	if err != nil {
-		return "", fmt.Errorf("failed to encode refresh token: %w", err)
+		return "", time.Time{}, fmt.Errorf("failed to encode refresh token: %w", err)
 	}
 	if _, err := e.storage.Put(ctx, storage.RefreshTokenKey(handle), payload, ""); err != nil {
-		return "", fmt.Errorf("failed to persist refresh token: %w", err)
+		return "", time.Time{}, fmt.Errorf("failed to persist refresh token: %w", err)
 	}
 
-	return handle, nil
+	return handle, expiresAt, nil
+}
+
+// resolveTokenProfile returns the token profile governing an app.
+//
+// An app with no profile gets the built-in defaults. An app that names a profile
+// which cannot be loaded fails closed: silently falling back to defaults could
+// hand out refresh tokens, or longer-lived access tokens, than the administrator
+// configured. The admin API refuses to attach a missing profile or delete one
+// still in use, so reaching that error means storage was edited out of band.
+func (e *IDPEngine) resolveTokenProfile(ctx context.Context, app *models.Application) (*models.TokenProfile, error) {
+	if app == nil || app.TokenProfileID == "" {
+		return models.DefaultTokenProfile(), nil
+	}
+	orgID := app.OrganizationID
+	if p, ok := e.cache.GetTokenProfile(orgID, app.TokenProfileID); ok && p != nil {
+		return p, nil
+	}
+
+	rec, err := e.storage.Get(ctx, storage.TokenProfileKey(orgID, app.TokenProfileID))
+	if err != nil {
+		return nil, fmt.Errorf("token profile %q attached to app %s could not be loaded: %w", app.TokenProfileID, app.ID, err)
+	}
+	var p models.TokenProfile
+	if err := json.Unmarshal(rec.Data, &p); err != nil {
+		return nil, fmt.Errorf("token profile %q is corrupt: %w", app.TokenProfileID, err)
+	}
+	p.Normalize()
+	if p.ID == "" {
+		p.ID = app.TokenProfileID
+	}
+	if err := p.Validate(); err != nil {
+		return nil, fmt.Errorf("token profile %q is invalid: %w", app.TokenProfileID, err)
+	}
+
+	e.cache.SetTokenProfile(orgID, app.TokenProfileID, &p, tokenProfileCacheTTL)
+	return &p, nil
 }
 
 // loadApplication resolves a registered app by client ID, cache first.

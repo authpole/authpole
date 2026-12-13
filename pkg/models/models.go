@@ -103,10 +103,14 @@ type Application struct {
 	AllowedOrigins []string `json:"allowed_origins,omitempty"`
 	// Audiences lists the resource servers tokens for this app may be minted for.
 	// Empty means the client's own ID is the only audience.
-	Audiences []string  `json:"audiences,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Version   string    `json:"version"` // CAS version
+	Audiences []string `json:"audiences,omitempty"`
+	// TokenProfileID names the TokenProfile that governs token lifetimes and
+	// refresh-token policy for this app. Empty means the built-in defaults
+	// (DefaultTokenProfile).
+	TokenProfileID string    `json:"token_profile_id,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	Version        string    `json:"version"` // CAS version
 }
 
 // IsPublicClient reports whether the app must use PKCE instead of a client secret.

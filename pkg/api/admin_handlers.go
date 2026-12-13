@@ -439,6 +439,10 @@ func (h *AdminHandler) HandleApps(w http.ResponseWriter, r *http.Request) {
 		if app.ClientID == "" {
 			app.ClientID = app.ID
 		}
+		if err := h.checkTokenProfileExists(r, orgID, app.TokenProfileID); err != nil {
+			h.renderError(w, err, http.StatusBadRequest)
+			return
+		}
 
 		expectedVersion := r.Header.Get("X-Expected-Version")
 		if expectedVersion == "" {

@@ -170,6 +170,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/apps/", s.admin.HandleApps)
 	s.mux.HandleFunc("/api/v1/idps", s.admin.HandleIDPs)
 	s.mux.HandleFunc("/api/v1/idps/", s.admin.HandleIDPs)
+	s.mux.HandleFunc("/api/v1/token-profiles", s.admin.HandleTokenProfiles)
+	s.mux.HandleFunc("/api/v1/token-profiles/", s.admin.HandleTokenProfiles)
 	s.mux.HandleFunc("/api/v1/keys", s.admin.HandleKeys)
 	s.mux.HandleFunc("/api/v1/admin/users", s.admin.HandleAdminUsers)
 	s.mux.HandleFunc("/api/v1/admin/users/", s.admin.HandleAdminUsers)

@@ -171,3 +171,26 @@ func (c *MemoryCache) GetJWKS(orgID, appID string) ([]byte, bool) {
 func (c *MemoryCache) SetJWKS(orgID, appID string, jwks []byte, ttl time.Duration) {
 	c.Set(CacheKeyJWKS(orgID, appID), jwks, ttl)
 }
+
+// CacheKeyTokenProfile is under the "o:<org>:" prefix so InvalidateOrganization
+// clears it along with the rest of the tenant.
+func CacheKeyTokenProfile(orgID, profileID string) string {
+	return fmt.Sprintf("o:%s:tokenprofile:%s", orgID, profileID)
+}
+
+func (c *MemoryCache) GetTokenProfile(orgID, profileID string) (*models.TokenProfile, bool) {
+	val, found := c.Get(CacheKeyTokenProfile(orgID, profileID))
+	if !found {
+		return nil, false
+	}
+	p, ok := val.(*models.TokenProfile)
+	return p, ok
+}
+
+func (c *MemoryCache) SetTokenProfile(orgID, profileID string, p *models.TokenProfile, ttl time.Duration) {
+	c.Set(CacheKeyTokenProfile(orgID, profileID), p, ttl)
+}
+
+func (c *MemoryCache) InvalidateTokenProfile(orgID, profileID string) {
+	c.Delete(CacheKeyTokenProfile(orgID, profileID))
+}

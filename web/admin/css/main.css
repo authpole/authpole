@@ -539,6 +539,16 @@ pre {
   width: 100%;
 }
 
+.btn-danger {
+  background: var(--bg-surface);
+  color: var(--err);
+  border-color: var(--err-border);
+}
+
+.btn-danger:hover {
+  background: var(--err-bg);
+}
+
 /* ===========================
    Tab Panes & Grids
 =========================== */
@@ -986,6 +996,7 @@ pre {
 .form-group input[type="email"],
 .form-group input[type="password"],
 .form-group input[type="url"],
+.form-group input[type="number"],
 .form-group select,
 .form-group textarea {
   width: 100%;
@@ -998,6 +1009,13 @@ pre {
   font-size: 0.86rem;
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Number + unit pair used for token lifetimes */
+.duration-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 6px;
 }
 
 .form-group textarea,
