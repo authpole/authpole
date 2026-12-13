@@ -62,6 +62,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
           <span>Upstream IdPs</span>
         </a>
+        <a href="#profiles" class="nav-item" data-tab="profiles">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg>
+          <span>Token Profiles</span>
+        </a>
 
         <span class="nav-group-label">Trust &amp; Workloads</span>
         <a href="#keys" class="nav-item" data-tab="keys">
@@ -209,6 +213,7 @@
                   <th>Client Type</th>
                   <th>Redirect URIs</th>
                   <th>Allowed IdPs</th>
+                  <th>Token Profile</th>
                   <th style="width: 110px;">Actions</th>
                 </tr>
               </thead>
@@ -220,6 +225,26 @@
         <!-- Upstream IDPs Tab -->
         <div id="tab-idps" class="tab-pane">
           <div class="grid grid-cols-2" id="idpsGrid"></div>
+        </div>
+
+        <!-- Token Profiles Tab -->
+        <div id="tab-profiles" class="tab-pane">
+          <div class="table-card">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Profile</th>
+                  <th>Access Token</th>
+                  <th>ID Token</th>
+                  <th>Refresh Token</th>
+                  <th>Max Session</th>
+                  <th>Attached Apps</th>
+                  <th style="width: 170px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="profilesTableBody"></tbody>
+            </table>
+          </div>
         </div>
 
         <!-- Signing Keys & JWKS Tab -->

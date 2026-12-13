@@ -56,6 +56,16 @@ func IDPKey(orgID, idpID string) string {
 	return fmt.Sprintf("organizations/%s/idps/%s.json", orgID, idpID)
 }
 
+// TokenProfileKey locates a tenant's token-lifetime profile.
+func TokenProfileKey(orgID, profileID string) string {
+	return fmt.Sprintf("organizations/%s/token_profiles/%s.json", orgID, profileID)
+}
+
+// TokenProfilePrefix is the list prefix for a tenant's token profiles.
+func TokenProfilePrefix(orgID string) string {
+	return fmt.Sprintf("organizations/%s/token_profiles/", orgID)
+}
+
 func KeyPairKey(orgID, keyID string) string {
 	return fmt.Sprintf("organizations/%s/keys/%s.json", orgID, keyID)
 }

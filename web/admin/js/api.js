@@ -104,6 +104,23 @@ class AuthPoleAPI {
     });
   }
 
+  // Token Profiles API (token lifetimes & refresh-token policy, attached to apps)
+  async getTokenProfiles() { return this.request('/api/v1/token-profiles'); }
+  async getBuiltinTokenProfile() { return this.request('/api/v1/token-profiles/_builtin'); }
+  async saveTokenProfile(profile, expectedVersion) {
+    return this.request('/api/v1/token-profiles', {
+      method: 'POST',
+      headers: expectedVersion ? { 'X-Expected-Version': expectedVersion } : {},
+      body: JSON.stringify(profile)
+    });
+  }
+  async deleteTokenProfile(id, expectedVersion) {
+    return this.request(`/api/v1/token-profiles/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: expectedVersion ? { 'X-Expected-Version': expectedVersion } : {}
+    });
+  }
+
   // Keys & JWKS API
   async getKeys() { return this.request('/api/v1/keys'); }
   async generateKey(appID) {

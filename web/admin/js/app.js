@@ -71,8 +71,11 @@ document.addEventListener('DOMContentLoaded', () => {
     workloads: new Map(),
     users: new Map(),
     teams: new Map(),
-    roles: new Map()
+    roles: new Map(),
+    profiles: new Map()
   };
+  // Built-in token profile (server defaults), fetched lazily from /api/v1/token-profiles/_builtin
+  let builtinTokenProfile = null;
   let cachedJwksText = '';
   let cachedSpiffeBundleText = '';
 
@@ -317,6 +320,11 @@ document.addEventListener('DOMContentLoaded', () => {
       title: 'Upstream Identity Providers',
       desc: 'Federated OIDC and OAuth2 providers with built-in presets and custom claim mappings.',
       createLabel: 'Add Upstream IdP'
+    },
+    profiles: {
+      title: 'Token Profiles',
+      desc: 'Reusable access, ID and refresh token lifetimes. Attach a profile to an application to apply it.',
+      createLabel: 'New Token Profile'
     },
     keys: {
       title: 'Signing Keys & JWKS',
@@ -678,14 +686,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function loadApps() {
     try {
-      const { data } = await api.getApps();
+      const [{ data }] = await Promise.all([api.getApps(), refreshTokenProfileStore()]);
       const apps = data || [];
       recordStore.apps.clear();
       apps.forEach((a) => recordStore.apps.set(a.id, a));
 
       const tbody = document.getElementById('appsTableBody');
       if (apps.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state" style="border:none; padding: 28px;"><strong>No applications registered</strong>Create an OIDC application to enable federated user logins for this organization.</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state" style="border:none; padding: 28px;"><strong>No applications registered</strong>Create an OIDC application to enable federated user logins for this organization.</div></td></tr>`;
         return;
       }
 
@@ -706,6 +714,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${(a.allowed_idps || []).map((i) => `<span class="card-badge badge-teal">${escapeHtml(i)}</span>`).join('') || '<span class="card-badge badge-neutral">Tenant default</span>'}
               </div>
             </td>
+            <td>${renderAppProfileBadge(a)}</td>
             <td>
               <button type="button" class="btn btn-secondary btn-sm edit-app-btn" data-id="${escapeHtml(a.id)}">Configure</button>
             </td>
@@ -721,6 +730,186 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     } catch (err) {
       console.error('Failed to load apps:', err);
+    }
+  }
+
+  // ---------- Token profiles ----------
+
+  // Duration units offered in the profile editor, largest first so
+  // pickDurationUnit chooses the most readable one that divides evenly.
+  const DURATION_UNITS = [
+    { value: 86400, label: 'days' },
+    { value: 3600, label: 'hours' },
+    { value: 60, label: 'minutes' }
+  ];
+
+  function formatDuration(seconds) {
+    const s = Number(seconds) || 0;
+    if (s <= 0) return '—';
+    for (const u of DURATION_UNITS) {
+      if (s >= u.value && s % u.value === 0) {
+        const n = s / u.value;
+        return `${n} ${n === 1 ? u.label.replace(/s$/, '') : u.label}`;
+      }
+    }
+    return s % 60 === 0 ? `${s / 60} min` : `${s} sec`;
+  }
+
+  function pickDurationUnit(seconds) {
+    const s = Number(seconds) || 0;
+    for (const u of DURATION_UNITS) {
+      if (s >= u.value && s % u.value === 0) return u.value;
+    }
+    return 60;
+  }
+
+  function durationField(id, label, seconds, hint, allowedUnits = [86400, 3600, 60]) {
+    const picked = pickDurationUnit(seconds);
+    const unit = !seconds ? allowedUnits[0] : (allowedUnits.includes(picked) ? picked : allowedUnits[allowedUnits.length - 1]);
+    const amount = seconds ? Math.round((Number(seconds) / unit) * 100) / 100 : '';
+    const options = DURATION_UNITS.filter((u) => allowedUnits.includes(u.value))
+      .map((u) => `<option value="${u.value}" ${u.value === unit ? 'selected' : ''}>${u.label}</option>`).join('');
+    return `
+      <div class="form-group">
+        <label for="${id}">${escapeHtml(label)}</label>
+        <div class="duration-input">
+          <input type="number" id="${id}" min="0" step="any" value="${escapeHtml(String(amount))}" />
+          <select id="${id}Unit" aria-label="${escapeHtml(label)} unit">${options}</select>
+        </div>
+        ${hint ? `<span class="form-hint">${hint}</span>` : ''}
+      </div>
+    `;
+  }
+
+  function readDuration(id) {
+    const amount = parseFloat(document.getElementById(id)?.value || '0');
+    const unit = parseInt(document.getElementById(`${id}Unit`)?.value || '60', 10);
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    return Math.round(amount * unit);
+  }
+
+  async function ensureBuiltinTokenProfile() {
+    if (builtinTokenProfile) return builtinTokenProfile;
+    try {
+      const { data } = await api.getBuiltinTokenProfile();
+      builtinTokenProfile = data;
+    } catch (_) {
+      // Older server without the endpoint: mirror its hardcoded lifetimes.
+      builtinTokenProfile = {
+        id: '_builtin', name: 'Built-in default',
+        access_token_ttl_seconds: 900, id_token_ttl_seconds: 900,
+        refresh_token_enabled: true, refresh_token_ttl_seconds: 1209600
+      };
+    }
+    return builtinTokenProfile;
+  }
+
+  async function refreshTokenProfileStore() {
+    try {
+      const [{ data }] = await Promise.all([api.getTokenProfiles(), ensureBuiltinTokenProfile()]);
+      recordStore.profiles.clear();
+      (data || []).forEach((p) => recordStore.profiles.set(p.id, p));
+    } catch (err) {
+      console.error('Failed to load token profiles:', err);
+    }
+  }
+
+  function summarizeProfile(p) {
+    if (!p) return '';
+    const refresh = p.refresh_token_enabled ? `${formatDuration(p.refresh_token_ttl_seconds)} refresh` : 'no refresh';
+    return `${formatDuration(p.access_token_ttl_seconds)} access · ${refresh}`;
+  }
+
+  function renderAppProfileBadge(app) {
+    if (!app.token_profile_id) {
+      const summary = builtinTokenProfile ? summarizeProfile(builtinTokenProfile) : '';
+      return `<span class="card-badge badge-neutral" title="${escapeHtml(summary)}">Built-in default</span>`;
+    }
+    const p = recordStore.profiles.get(app.token_profile_id);
+    if (!p) {
+      return `<span class="card-badge badge-danger" title="This profile no longer exists; token issuance for this app will fail">Missing: ${escapeHtml(app.token_profile_id)}</span>`;
+    }
+    return `<span class="card-badge badge-teal" title="${escapeHtml(summarizeProfile(p))}">${escapeHtml(p.name || p.id)}</span>`;
+  }
+
+  async function loadTokenProfiles() {
+    try {
+      const [{ data: apps }] = await Promise.all([api.getApps(), refreshTokenProfileStore()]);
+      const appsByProfile = new Map();
+      (apps || []).forEach((a) => {
+        const key = a.token_profile_id || '';
+        if (!appsByProfile.has(key)) appsByProfile.set(key, []);
+        appsByProfile.get(key).push(a);
+      });
+
+      const renderAppChips = (list) => (list || []).map((a) => `<span class="code-inline">${escapeHtml(a.id)}</span>`).join('')
+        || '<span style="color: var(--ink-muted);">None</span>';
+
+      const renderRow = (p, isBuiltin) => `
+        <tr>
+          <td>
+            <strong>${escapeHtml(p.name || p.id)}</strong>
+            <div style="font-size: 0.75rem; color: var(--ink-muted);">
+              ${isBuiltin ? 'Applied to apps with no profile attached' : `<span class="code-inline">${escapeHtml(p.id)}</span>`}
+              ${p.description ? ` · ${escapeHtml(p.description)}` : ''}
+            </div>
+          </td>
+          <td>${escapeHtml(formatDuration(p.access_token_ttl_seconds))}</td>
+          <td>${escapeHtml(formatDuration(p.id_token_ttl_seconds))}</td>
+          <td>${p.refresh_token_enabled
+            ? `<span class="card-badge badge-emerald">Rotating · ${escapeHtml(formatDuration(p.refresh_token_ttl_seconds))} idle</span>`
+            : '<span class="card-badge badge-amber">Disabled</span>'}</td>
+          <td>${p.refresh_token_enabled
+            ? (p.refresh_token_max_lifetime_seconds ? escapeHtml(formatDuration(p.refresh_token_max_lifetime_seconds)) : '<span style="color: var(--ink-muted);">No cap</span>')
+            : '<span style="color: var(--ink-muted);">—</span>'}</td>
+          <td><div class="chip-list">${renderAppChips(appsByProfile.get(isBuiltin ? '' : p.id))}</div></td>
+          <td>
+            ${isBuiltin
+              ? '<span class="card-badge badge-neutral">Read-only</span>'
+              : `<div style="display: flex; gap: 6px;">
+                  <button type="button" class="btn btn-secondary btn-sm edit-profile-btn" data-id="${escapeHtml(p.id)}">Configure</button>
+                  <button type="button" class="btn btn-danger btn-sm delete-profile-btn" data-id="${escapeHtml(p.id)}">Delete</button>
+                </div>`}
+          </td>
+        </tr>
+      `;
+
+      const tbody = document.getElementById('profilesTableBody');
+      const profiles = Array.from(recordStore.profiles.values());
+      tbody.innerHTML = [
+        builtinTokenProfile ? renderRow(builtinTokenProfile, true) : '',
+        ...profiles.map((p) => renderRow(p, false))
+      ].join('');
+
+      tbody.querySelectorAll('.edit-profile-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = recordStore.profiles.get(btn.dataset.id);
+          if (p) openEditModal('token_profile', p);
+        });
+      });
+      tbody.querySelectorAll('.delete-profile-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const p = recordStore.profiles.get(btn.dataset.id);
+          if (!p) return;
+          const attached = appsByProfile.get(p.id) || [];
+          if (attached.length > 0) {
+            showToast(`Detach "${p.name || p.id}" from ${attached.map((a) => a.id).join(', ')} before deleting it.`, 'error');
+            return;
+          }
+          if (!window.confirm(`Delete token profile "${p.name || p.id}"?`)) return;
+          try {
+            await api.deleteTokenProfile(p.id, p.version);
+            showToast(`Deleted token profile ${p.id}`, 'success');
+            loadTokenProfiles();
+          } catch (err) {
+            if (!err.message || !err.message.includes('cas_conflict')) {
+              showToast(`Delete failed: ${err.message}`, 'error');
+            }
+          }
+        });
+      });
+    } catch (err) {
+      console.error('Failed to load token profiles:', err);
     }
   }
 
@@ -1070,6 +1259,8 @@ document.addEventListener('DOMContentLoaded', () => {
       await loadApps();
     } else if (currentTab === 'idps') {
       await loadIDPs();
+    } else if (currentTab === 'profiles') {
+      await loadTokenProfiles();
     } else if (currentTab === 'keys') {
       await loadKeysAndJWKS();
     } else if (currentTab === 'rbac') {
@@ -1118,6 +1309,7 @@ document.addEventListener('DOMContentLoaded', () => {
       organization: 'Organization',
       app: 'Application',
       idp: 'Upstream IdP',
+      token_profile: 'Token Profile',
       workload: 'SPIFFE Workload',
       user: 'Admin User',
       team: 'Team',
@@ -1168,6 +1360,16 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     } else if (type === 'app') {
       const isPublic = Boolean(record?.public);
+      await refreshTokenProfileStore();
+      const currentProfileID = record?.token_profile_id || '';
+      const profileOptions = [
+        `<option value="" ${!currentProfileID ? 'selected' : ''}>Built-in default${builtinTokenProfile ? ` (${escapeHtml(summarizeProfile(builtinTokenProfile))})` : ''}</option>`,
+        ...Array.from(recordStore.profiles.values()).map((p) =>
+          `<option value="${escapeHtml(p.id)}" ${p.id === currentProfileID ? 'selected' : ''}>${escapeHtml(p.name || p.id)} (${escapeHtml(summarizeProfile(p))})</option>`),
+        ...(currentProfileID && !recordStore.profiles.has(currentProfileID)
+          ? [`<option value="${escapeHtml(currentProfileID)}" selected>Missing profile: ${escapeHtml(currentProfileID)}</option>`]
+          : [])
+      ].join('');
       modalBody.innerHTML = `
         <div class="form-row-2">
           <div class="form-group">
@@ -1208,7 +1410,55 @@ document.addEventListener('DOMContentLoaded', () => {
           <label for="mAllowedIdps">Allowed Upstream IdP IDs (comma separated)</label>
           <input type="text" id="mAllowedIdps" class="mono-input" value="${escapeHtml((record?.allowed_idps || []).join(', '))}" placeholder="google, github" />
         </div>
+        <div class="form-group">
+          <label for="mTokenProfile">Token Profile</label>
+          <select id="mTokenProfile">${profileOptions}</select>
+          <span class="form-hint">Controls access/ID token lifetimes and refresh-token policy. Manage profiles under <strong>Token Profiles</strong>.</span>
+        </div>
       `;
+    } else if (type === 'token_profile') {
+      const isNew = !record;
+      const base = record || (await ensureBuiltinTokenProfile()) || {};
+      const refreshOn = isNew ? true : Boolean(record.refresh_token_enabled);
+      modalBody.innerHTML = `
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mID">Profile ID</label>
+            <input type="text" id="mID" class="mono-input" value="${escapeHtml(record?.id || '')}" ${record ? 'readonly' : ''} placeholder="long_lived_mobile" />
+          </div>
+          <div class="form-group">
+            <label for="mName">Profile Name</label>
+            <input type="text" id="mName" value="${escapeHtml(record?.name || '')}" placeholder="Long-lived mobile sessions" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="mDescription">Description</label>
+          <input type="text" id="mDescription" value="${escapeHtml(record?.description || '')}" placeholder="Optional" />
+        </div>
+        <div class="form-row-2">
+          ${durationField('mAccessTTL', 'Access Token Lifetime', base.access_token_ttl_seconds, 'Bearer tokens cannot be revoked before they expire. 1 min – 24 h.', [3600, 60])}
+          ${durationField('mIdTTL', 'ID Token Lifetime', base.id_token_ttl_seconds, '1 min – 24 h.', [3600, 60])}
+        </div>
+        <hr class="divider" />
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight: 700; font-size: 0.83rem;">Issue Refresh Tokens</div>
+            <div style="font-size: 0.75rem; color: var(--ink-muted);">Rotating, single-use, server-side. Turning this off also stops existing refresh tokens from working.</div>
+          </div>
+          <input type="checkbox" id="mRefreshEnabled" ${refreshOn ? 'checked' : ''} />
+        </div>
+        <div class="form-row-2" id="mRefreshFields">
+          ${durationField('mRefreshTTL', 'Refresh Token Idle Lifetime', base.refresh_token_ttl_seconds, 'Sign-in is required if the app does not refresh within this window. 5 min – 365 days.')}
+          ${durationField('mRefreshMax', 'Maximum Session Lifetime', base.refresh_token_max_lifetime_seconds, 'Absolute cap from the original sign-in, however often it refreshes. Leave empty for no cap.')}
+        </div>
+      `;
+      const syncRefreshFields = () => {
+        const on = document.getElementById('mRefreshEnabled').checked;
+        document.querySelectorAll('#mRefreshFields input, #mRefreshFields select').forEach((el) => { el.disabled = !on; });
+        document.getElementById('mRefreshFields').style.opacity = on ? '1' : '0.5';
+      };
+      document.getElementById('mRefreshEnabled').addEventListener('change', syncRefreshFields);
+      syncRefreshFields();
     } else if (type === 'idp') {
       const isNew = !record;
       const presetVal = record?.preset || (['google', 'github', 'microsoft', 'facebook', 'instagram', 'mock'].includes(record?.id) ? record.id : (record?.type === 'mock' ? 'mock' : 'custom'));
@@ -1438,6 +1688,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (currentTab === 'overview' || currentTab === 'organizations' || currentTab === 'tenants') openEditModal('organization', null);
     else if (currentTab === 'apps') openEditModal('app', null);
     else if (currentTab === 'idps') openEditModal('idp', null);
+    else if (currentTab === 'profiles') openEditModal('token_profile', null);
     else if (currentTab === 'workloads') openEditModal('workload', null);
     else if (currentTab === 'rbac') {
       if (currentSubTab === 'rbac-users') openEditModal('user', null);
@@ -1501,10 +1752,31 @@ document.addEventListener('DOMContentLoaded', () => {
           allowed_origins: splitCSV(document.getElementById('mAllowedOrigins').value),
           audiences: splitCSV(document.getElementById('mAudiences').value),
           allowed_idps: splitCSV(document.getElementById('mAllowedIdps').value),
+          token_profile_id: document.getElementById('mTokenProfile').value,
           scopes: record?.scopes || ['openid', 'profile', 'email'],
           version: expectedVersion
         };
         await api.saveApp(appData, expectedVersion);
+      } else if (type === 'token_profile') {
+        const id = document.getElementById('mID').value.trim();
+        if (!id) {
+          showToast('Profile ID is required.', 'error');
+          return;
+        }
+        const refreshEnabled = Boolean(document.getElementById('mRefreshEnabled').checked);
+        const profileData = {
+          id,
+          name: document.getElementById('mName').value.trim() || id,
+          description: document.getElementById('mDescription').value.trim(),
+          access_token_ttl_seconds: readDuration('mAccessTTL'),
+          id_token_ttl_seconds: readDuration('mIdTTL'),
+          refresh_token_enabled: refreshEnabled,
+          refresh_token_ttl_seconds: refreshEnabled ? readDuration('mRefreshTTL') : 0,
+          refresh_token_max_lifetime_seconds: refreshEnabled ? readDuration('mRefreshMax') : 0,
+          created_at: record?.created_at,
+          version: expectedVersion
+        };
+        await api.saveTokenProfile(profileData, expectedVersion);
       } else if (type === 'idp') {
         const providerSel = document.getElementById('mType').value;
         const providerTypeMap = {
