@@ -3,6 +3,7 @@ package models
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -90,8 +91,9 @@ type Application struct {
 	ClientID       string   `json:"client_id"`
 	ClientSecret   string   `json:"client_secret"`
 	RedirectURIs   []string `json:"redirect_uris"`
-	AllowedIDPs    []string `json:"allowed_idps"` // Upstream IDP IDs enabled for this app
-	Scopes         []string `json:"scopes"`
+	AllowedIDPs  []string      `json:"allowed_idps"` // Upstream IDP IDs enabled for this app
+	Scopes       []string      `json:"scopes"`
+	AccessPolicy *AccessPolicy `json:"access_policy,omitempty"`
 	// Public marks a client that cannot hold a secret - a browser SPA or a mobile
 	// app, where any embedded secret ships to the user. Public clients authenticate
 	// their token request with PKCE instead of a secret, and must never be allowed
@@ -167,6 +169,68 @@ func (a *Application) TokenAudiences() Audience {
 	return nil
 }
 
+// NormalizeScopes splits whitespace-separated scope tokens, trims them, and
+// deduplicates while preserving order.
+func NormalizeScopes(scopes []string) []string {
+	if len(scopes) == 0 {
+		return nil
+	}
+	var tokens []string
+	for _, entry := range scopes {
+		tokens = append(tokens, strings.Fields(entry)...)
+	}
+	return cleanStringList(tokens)
+}
+
+// ResolveRequestedScopes validates and resolves the scope string for an
+// authorization request against the application's configured Scopes allow-list.
+//
+// When the application has no Scopes configured, any requested scope is
+// accepted (defaulting to "openid profile email" when omitted). When the
+// application defines Scopes, omitting scope grants the application's configured
+// scopes, and requesting any scope outside the list fails closed with
+// ErrInvalidScope (unless "*" is in Scopes).
+func (a *Application) ResolveRequestedScopes(requested string) (string, error) {
+	reqScopes := cleanStringList(strings.Fields(requested))
+	if a == nil {
+		if len(reqScopes) == 0 {
+			return "openid profile email", nil
+		}
+		return strings.Join(reqScopes, " "), nil
+	}
+
+	allowed := NormalizeScopes(a.Scopes)
+	if len(allowed) == 0 {
+		if len(reqScopes) == 0 {
+			return "openid profile email", nil
+		}
+		return strings.Join(reqScopes, " "), nil
+	}
+
+	if len(reqScopes) == 0 {
+		return strings.Join(allowed, " "), nil
+	}
+
+	allowAll := false
+	allowedSet := make(map[string]bool, len(allowed))
+	for _, s := range allowed {
+		if s == "*" {
+			allowAll = true
+		}
+		allowedSet[s] = true
+	}
+
+	if !allowAll {
+		for _, s := range reqScopes {
+			if !allowedSet[s] {
+				return "", fmt.Errorf("%w: scope %q is not authorized for app %s", ErrInvalidScope, s, a.ID)
+			}
+		}
+	}
+
+	return strings.Join(reqScopes, " "), nil
+}
+
 // ClaimMapping tells Auth Pole which fields of an upstream provider's profile
 // response carry which normalized claim.
 //
@@ -189,6 +253,11 @@ type ClaimMapping struct {
 	Username      string `json:"username,omitempty"`
 	Groups        string `json:"groups,omitempty"`
 	Roles         string `json:"roles,omitempty"`
+	Teams         string `json:"teams,omitempty"`
+	// Custom maps normalized claim names (emitted under custom_claims and usable
+	// in Application.AccessPolicy.RequiredClaims) to dotted JSON paths in the
+	// upstream profile response.
+	Custom map[string]string `json:"custom,omitempty"`
 }
 
 // IdentityProvider represents an upstream federated IDP (e.g., Google, GitHub, Okta, OIDC/OAuth2/SAML provider).
@@ -351,14 +420,16 @@ type AuthClaims struct {
 	// carries the namespaced "<idp>_<subject>" form; this keeps the raw half so a
 	// host application can key accounts on the (provider, subject) tuple without
 	// having to parse it back out.
-	UpstreamSubject string   `json:"upstream_subject,omitempty"`
-	Email           string   `json:"email,omitempty"`
-	Name            string   `json:"name,omitempty"`
-	PreferredUser   string   `json:"preferred_username,omitempty"`
-	Roles           []string `json:"roles,omitempty"`
-	Groups          []string `json:"groups,omitempty"`
-	IssuedAt        int64    `json:"iat"`
-	NotBefore       int64    `json:"nbf,omitempty"`
-	ExpiresAt       int64    `json:"exp"`
-	Nonce           string   `json:"nonce,omitempty"`
+	UpstreamSubject string         `json:"upstream_subject,omitempty"`
+	Email           string         `json:"email,omitempty"`
+	Name            string         `json:"name,omitempty"`
+	PreferredUser   string         `json:"preferred_username,omitempty"`
+	Roles           []string       `json:"roles,omitempty"`
+	Groups          []string       `json:"groups,omitempty"`
+	Teams           []string       `json:"teams,omitempty"`
+	CustomClaims    map[string]any `json:"custom_claims,omitempty"`
+	IssuedAt        int64          `json:"iat"`
+	NotBefore       int64          `json:"nbf,omitempty"`
+	ExpiresAt       int64          `json:"exp"`
+	Nonce           string         `json:"nonce,omitempty"`
 }

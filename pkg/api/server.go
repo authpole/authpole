@@ -138,17 +138,35 @@ func (s *Server) routes() {
 			return
 		}
 
+		var requiredScopes []string
+		if rawScopes := r.Header.Get("X-Required-Scopes"); rawScopes != "" {
+			for _, part := range strings.FieldsFunc(rawScopes, func(r rune) bool {
+				return r == ',' || r == ' ' || r == '\t'
+			}) {
+				if part != "" {
+					requiredScopes = append(requiredScopes, part)
+				}
+			}
+		}
+
 		claims, err := s.validator.Validate(r.Context(), orgID, appID, tokenStr, auth.Options{
-			Issuer:   s.idpEngine.IssuerFor(orgID),
-			Audience: audience,
-			TokenUse: models.TokenUseAccess,
+			Issuer:         s.idpEngine.IssuerFor(orgID),
+			Audience:       audience,
+			TokenUse:       models.TokenUseAccess,
+			RequiredScopes: requiredScopes,
 		})
 		if err != nil {
 			status := http.StatusUnauthorized
+			errCode := "invalid_token"
+			errMsg := "token rejected"
 			if errors.Is(err, auth.ErrNoKeysAvailable) {
 				status = http.StatusServiceUnavailable
+			} else if errors.Is(err, auth.ErrInsufficientScope) {
+				status = http.StatusForbidden
+				errCode = "insufficient_scope"
+				errMsg = "token missing required scope"
 			}
-			http.Error(w, `{"error":"invalid_token","message":"token rejected"}`, status)
+			http.Error(w, fmt.Sprintf(`{"error":%q,"message":%q}`, errCode, errMsg), status)
 			return
 		}
 
@@ -227,7 +245,7 @@ func (s *Server) Validator() *auth.TokenValidator { return s.validator }
 func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers",
-		"Content-Type, Authorization, X-Expected-Version, X-Organization-ID, X-Tenant-ID, X-Admin-Token, X-App-ID, X-Expected-Audience")
+		"Content-Type, Authorization, X-Expected-Version, X-Organization-ID, X-Tenant-ID, X-Admin-Token, X-App-ID, X-Expected-Audience, X-Required-Scopes")
 
 	if publicReadPaths[r.URL.Path] ||
 		strings.HasSuffix(r.URL.Path, "/.well-known/jwks.json") ||

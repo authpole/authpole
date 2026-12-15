@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -54,6 +57,37 @@ func oidcOrgFromRequest(r *http.Request) string {
 	return "default"
 }
 
+func (h *OIDCHandler) supportedScopesForOrg(ctx context.Context, orgID string) []string {
+	scopes := []string{"openid", "profile", "email"}
+	seen := map[string]bool{
+		"openid":  true,
+		"profile": true,
+		"email":   true,
+	}
+
+	list, err := h.storage.List(ctx, fmt.Sprintf("organizations/%s/apps/", orgID))
+	if err != nil {
+		return scopes
+	}
+
+	var extra []string
+	for _, rec := range list {
+		var app models.Application
+		if json.Unmarshal(rec.Data, &app) != nil {
+			continue
+		}
+		for _, s := range models.NormalizeScopes(app.Scopes) {
+			if s == "*" || seen[s] {
+				continue
+			}
+			seen[s] = true
+			extra = append(extra, s)
+		}
+	}
+	sort.Strings(extra)
+	return append(scopes, extra...)
+}
+
 // WellKnownConfig handles standard OIDC Discovery endpoint: /.well-known/openid-configuration
 func (h *OIDCHandler) WellKnownConfig(w http.ResponseWriter, r *http.Request) {
 	if h.admin != nil && h.admin.EnableCORS(w, r) {
@@ -93,10 +127,12 @@ func (h *OIDCHandler) WellKnownConfig(w http.ResponseWriter, r *http.Request) {
 		"token_endpoint_auth_methods_supported": []string{
 			"none", "client_secret_post", "client_secret_basic",
 		},
-		"scopes_supported": []string{"openid", "profile", "email"},
+		"scopes_supported": h.supportedScopesForOrg(r.Context(), orgID),
 		"claims_supported": []string{
 			"sub", "iss", "aud", "exp", "iat", "nbf", "jti", "nonce",
-			"token_use", "email", "name", "organization_id", "app_id", "scope",
+			"token_use", "email", "name", "preferred_username",
+			"organization_id", "app_id", "scope",
+			"roles", "groups", "teams", "custom_claims",
 		},
 	}
 
@@ -205,7 +241,11 @@ func (h *OIDCHandler) Authorize(w http.ResponseWriter, r *http.Request) {
 		Nonce:               r.URL.Query().Get("nonce"),
 	})
 	if err != nil {
-		http.Error(w, fmt.Sprintf(`{"error":"invalid_request","message":"%s"}`, err.Error()), http.StatusBadRequest)
+		errCode := "invalid_request"
+		if errors.Is(err, models.ErrInvalidScope) {
+			errCode = "invalid_scope"
+		}
+		http.Error(w, fmt.Sprintf(`{"error":%q,"message":%q}`, errCode, err.Error()), http.StatusBadRequest)
 		return
 	}
 
@@ -315,7 +355,11 @@ func (h *OIDCHandler) MockLogin(w http.ResponseWriter, r *http.Request) {
 
 		redirectURL, err := h.engine.CompleteUpstreamAuthentication(r.Context(), stateID, claims)
 		if err != nil {
-			http.Error(w, fmt.Sprintf("Authentication error: %v", err), http.StatusBadRequest)
+			status := http.StatusBadRequest
+			if errors.Is(err, models.ErrAccessDenied) {
+				status = http.StatusForbidden
+			}
+			http.Error(w, fmt.Sprintf("Authentication error: %v", err), status)
 			return
 		}
 
@@ -392,7 +436,11 @@ func (h *OIDCHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	serverBaseURL := h.computeServerBaseURL(r)
 	redirectURL, err := h.engine.ProcessUpstreamCallback(ctx, serverBaseURL, stateID, code)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Authentication failed: %v", err), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if errors.Is(err, models.ErrAccessDenied) {
+			status = http.StatusForbidden
+		}
+		http.Error(w, fmt.Sprintf("Authentication failed: %v", err), status)
 		return
 	}
 
