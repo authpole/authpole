@@ -55,13 +55,18 @@ func NewTokenValidatorWithSource(c *cache.MemoryCache, source KeySource) *TokenV
 // our side, that one is a bad token.
 var ErrNoKeysAvailable = errors.New("no signing keys available for tenant")
 
+// ErrInsufficientScope means a valid token did not carry every scope demanded
+// by Options.RequiredScopes.
+var ErrInsufficientScope = errors.New("token does not include required scope")
+
 // Options declares what a caller requires of a token. See crypto.VerifyOptions:
 // leaving Audience or Issuer empty disables that check, which is only ever
 // appropriate for diagnostics, never for authorizing a request.
 type Options struct {
-	Issuer   string
-	Audience string
-	TokenUse string
+	Issuer         string
+	Audience       string
+	TokenUse       string
+	RequiredScopes []string
 }
 
 // ValidateToken verifies a token's signature and expiry only.
@@ -94,11 +99,36 @@ func (v *TokenValidator) Validate(ctx context.Context, orgID, appID, tokenString
 		return nil, ErrNoKeysAvailable
 	}
 
-	return crypto.VerifyJWTWithOptions(tokenString, keys, crypto.VerifyOptions{
+	claims, err := crypto.VerifyJWTWithOptions(tokenString, keys, crypto.VerifyOptions{
 		ExpectedIssuer:   opts.Issuer,
 		ExpectedAudience: opts.Audience,
 		ExpectedTokenUse: opts.TokenUse,
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(opts.RequiredScopes) > 0 && !hasAllScopes(claims.Scope, opts.RequiredScopes) {
+		return nil, ErrInsufficientScope
+	}
+	return claims, nil
+}
+
+func hasAllScopes(granted string, required []string) bool {
+	grantedSet := make(map[string]bool)
+	for _, s := range strings.Fields(granted) {
+		grantedSet[s] = true
+	}
+	for _, req := range required {
+		req = strings.TrimSpace(req)
+		if req == "" {
+			continue
+		}
+		if !grantedSet[req] {
+			return false
+		}
+	}
+	return true
 }
 
 // keysFor returns the tenant's keys, consulting the cache first and the

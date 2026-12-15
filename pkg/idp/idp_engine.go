@@ -290,6 +290,11 @@ func (e *IDPEngine) PrepareAuthorization(ctx context.Context, req AuthorizationR
 		return "", err
 	}
 
+	grantedScope, err := app.ResolveRequestedScopes(req.Scope)
+	if err != nil {
+		return "", err
+	}
+
 	// Create internal state token. This value is the only thing tying the upstream
 	// provider's callback back to this login attempt, so it must be unguessable -
 	// see crypto.SecureToken on why a nanosecond timestamp was not.
@@ -303,7 +308,7 @@ func (e *IDPEngine) PrepareAuthorization(ctx context.Context, req AuthorizationR
 		AppID:               app.ID,
 		ClientID:            req.ClientID,
 		RedirectURI:         req.RedirectURI,
-		Scope:               req.Scope,
+		Scope:               grantedScope,
 		OriginalState:       req.State,
 		UpstreamIDP:         selectedIDPID,
 		CodeChallenge:       req.CodeChallenge,
@@ -500,6 +505,17 @@ func (e *IDPEngine) ProcessUpstreamCallback(ctx context.Context, serverBaseURL, 
 
 // CompleteUpstreamAuthenticationWithState issues authorization code for an already validated AuthState.
 func (e *IDPEngine) CompleteUpstreamAuthenticationWithState(ctx context.Context, state *AuthState, userClaims *models.AuthClaims) (redirectURL string, err error) {
+	if state == nil {
+		return "", fmt.Errorf("missing authorization state")
+	}
+	app, err := e.loadApplicationFresh(ctx, state.OrganizationID, state.ClientID)
+	if err != nil {
+		return "", err
+	}
+	if err := e.enforceAccessPolicy(ctx, app, userClaims); err != nil {
+		return "", err
+	}
+
 	// Issue authorization code. The code is a bearer credential that travels in a
 	// URL (and therefore into browser history, Referer headers and access logs), so
 	// it must be unguessable and short-lived. It previously encoded a nanosecond
@@ -708,7 +724,7 @@ func (e *IDPEngine) exchangeRefreshToken(ctx context.Context, req TokenRequest) 
 		return nil, fmt.Errorf("refresh token was not issued to this client")
 	}
 
-	app, err := e.loadApplication(ctx, stored.OrganizationID, stored.ClientID)
+	app, err := e.loadApplicationFresh(ctx, stored.OrganizationID, stored.ClientID)
 	if err != nil {
 		return nil, err
 	}
@@ -740,6 +756,12 @@ func (e *IDPEngine) exchangeRefreshToken(ctx context.Context, req TokenRequest) 
 	}
 	if max := profile.RefreshTokenMaxLifetime(); max > 0 && now.After(family.CreatedAt.Add(max)) {
 		return nil, fmt.Errorf("session has reached its maximum lifetime; sign in again")
+	}
+
+	// Re-evaluate the app's current access policy on refresh so removing a user,
+	// team, or group revokes their ability to mint fresh access tokens.
+	if err := e.enforceAccessPolicy(ctx, app, stored.Claims); err != nil {
+		return nil, err
 	}
 
 	// No nonce on a refresh: the nonce binds an ID token to an interactive login,
@@ -781,6 +803,9 @@ func (e *IDPEngine) issueTokens(
 		return nil, err
 	}
 
+	orgTeamIDs, _ := e.resolveOrgUserTeams(ctx, orgID, base.Email)
+	effectiveTeams := mergeUniqueStrings(base.Teams, orgTeamIDs)
+
 	issuer := e.IssuerFor(orgID)
 	now := time.Now()
 
@@ -792,6 +817,7 @@ func (e *IDPEngine) issueTokens(
 	accessClaims.OrganizationID = orgID
 	accessClaims.AppID = app.ID
 	accessClaims.Scope = scope
+	accessClaims.Teams = effectiveTeams
 	accessClaims.IssuedAt = now.Unix()
 	accessClaims.NotBefore = now.Unix()
 	accessClaims.ExpiresAt = now.Add(profile.AccessTokenTTL()).Unix()
@@ -816,6 +842,7 @@ func (e *IDPEngine) issueTokens(
 	idClaims.OrganizationID = orgID
 	idClaims.AppID = app.ID
 	idClaims.Scope = ""
+	idClaims.Teams = effectiveTeams
 	idClaims.IssuedAt = now.Unix()
 	idClaims.NotBefore = now.Unix()
 	idClaims.ExpiresAt = now.Add(profile.IDTokenTTL()).Unix()
@@ -950,7 +977,12 @@ func (e *IDPEngine) loadApplication(ctx context.Context, orgID, clientID string)
 	if app, found := e.cache.GetApp(orgID, clientID); found && app != nil {
 		return app, nil
 	}
+	return e.loadApplicationFresh(ctx, orgID, clientID)
+}
 
+// loadApplicationFresh reads the authoritative Application record from storage
+// and refreshes the cache so access-policy edits take effect immediately.
+func (e *IDPEngine) loadApplicationFresh(ctx context.Context, orgID, clientID string) (*models.Application, error) {
 	rec, err := e.storage.Get(ctx, storage.AppKey(orgID, clientID))
 	if err != nil {
 		return nil, fmt.Errorf("invalid app or client_id: %w", err)
@@ -966,6 +998,81 @@ func (e *IDPEngine) loadApplication(ctx context.Context, orgID, clientID string)
 
 	e.cache.SetApp(orgID, clientID, &app, 1*time.Minute)
 	return &app, nil
+}
+
+// enforceAccessPolicy checks whether userClaims satisfies app.AccessPolicy,
+// resolving active organization team memberships for the user when needed.
+func (e *IDPEngine) enforceAccessPolicy(ctx context.Context, app *models.Application, userClaims *models.AuthClaims) error {
+	if app == nil || !app.AccessPolicy.IsActive() {
+		return nil
+	}
+	if userClaims == nil {
+		return fmt.Errorf("%w: missing user claims", models.ErrAccessDenied)
+	}
+
+	var orgTeamIDs []string
+	if userClaims.Email != "" && (len(app.AccessPolicy.AllowedTeams) > 0 || len(app.AccessPolicy.RequiredClaims["teams"]) > 0) {
+		var err error
+		orgTeamIDs, err = e.resolveOrgUserTeams(ctx, app.OrganizationID, userClaims.Email)
+		if err != nil {
+			return fmt.Errorf("%w: failed to evaluate team membership: %v", models.ErrAccessDenied, err)
+		}
+	}
+
+	evalClaims := *userClaims
+	if evalClaims.OrganizationID == "" {
+		evalClaims.OrganizationID = app.OrganizationID
+	}
+	if len(orgTeamIDs) > 0 {
+		evalClaims.Teams = mergeUniqueStrings(evalClaims.Teams, orgTeamIDs)
+	}
+	return app.AccessPolicy.Evaluate(&evalClaims, orgTeamIDs)
+}
+
+// resolveOrgUserTeams returns the TeamIDs of any active AdminUser record in orgID
+// matching the given verified email address.
+func (e *IDPEngine) resolveOrgUserTeams(ctx context.Context, orgID, email string) ([]string, error) {
+	if orgID == "" || email == "" {
+		return nil, nil
+	}
+	records, err := e.storage.List(ctx, fmt.Sprintf("organizations/%s/admin/users/", orgID))
+	if err != nil {
+		return nil, err
+	}
+	var teams []string
+	for _, rec := range records {
+		var u models.AdminUser
+		if err := json.Unmarshal(rec.Data, &u); err != nil {
+			continue
+		}
+		if !u.Active || !strings.EqualFold(u.Email, email) {
+			continue
+		}
+		teams = mergeUniqueStrings(teams, u.TeamIDs)
+	}
+	return teams, nil
+}
+
+func mergeUniqueStrings(base, extra []string) []string {
+	if len(base) == 0 && len(extra) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(base)+len(extra))
+	out := make([]string, 0, len(base)+len(extra))
+	for _, list := range [][]string{base, extra} {
+		for _, item := range list {
+			s := strings.TrimSpace(item)
+			if s == "" || seen[s] {
+				continue
+			}
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // resolveSigningKey returns the active signing key for a tenant, creating one on

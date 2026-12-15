@@ -684,6 +684,35 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function isAccessPolicyActive(policy) {
+    if (!policy) return false;
+    if (typeof policy.enabled === 'boolean') return policy.enabled;
+    const hasClaims = policy.required_claims && Object.keys(policy.required_claims).length > 0;
+    return Boolean(
+      (policy.allowed_users && policy.allowed_users.length) ||
+      (policy.allowed_teams && policy.allowed_teams.length) ||
+      (policy.allowed_groups && policy.allowed_groups.length) ||
+      hasClaims
+    );
+  }
+
+  function renderAppPolicyBadge(app) {
+    const policy = app.access_policy;
+    if (!isAccessPolicyActive(policy)) {
+      return '<span class="card-badge badge-neutral">All tenant users</span>';
+    }
+    const parts = [];
+    if (policy.allowed_users?.length) parts.push(`${policy.allowed_users.length} user${policy.allowed_users.length === 1 ? '' : 's'}`);
+    if (policy.allowed_teams?.length) parts.push(`${policy.allowed_teams.length} team${policy.allowed_teams.length === 1 ? '' : 's'}`);
+    if (policy.allowed_groups?.length) parts.push(`${policy.allowed_groups.length} group${policy.allowed_groups.length === 1 ? '' : 's'}`);
+    const claimCount = policy.required_claims ? Object.keys(policy.required_claims).length : 0;
+    if (claimCount) parts.push(`${claimCount} claim${claimCount === 1 ? '' : 's'}`);
+    if (parts.length === 0) {
+      return '<span class="card-badge badge-amber" title="Policy enabled with no allow rules: all logins denied">Locked (no rules)</span>';
+    }
+    return `<span class="card-badge badge-emerald" title="${escapeHtml(parts.join(' · '))}">${escapeHtml(parts.join(' · '))}</span>`;
+  }
+
   async function loadApps() {
     try {
       const [{ data }] = await Promise.all([api.getApps(), refreshTokenProfileStore()]);
@@ -693,7 +722,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const tbody = document.getElementById('appsTableBody');
       if (apps.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state" style="border:none; padding: 28px;"><strong>No applications registered</strong>Create an OIDC application to enable federated user logins for this organization.</div></td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state" style="border:none; padding: 28px;"><strong>No applications registered</strong>Create an OIDC application to enable federated user logins for this organization.</div></td></tr>`;
         return;
       }
 
@@ -714,6 +743,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 ${(a.allowed_idps || []).map((i) => `<span class="card-badge badge-teal">${escapeHtml(i)}</span>`).join('') || '<span class="card-badge badge-neutral">Tenant default</span>'}
               </div>
             </td>
+            <td>
+              <div class="chip-list">
+                ${(a.scopes || []).map((s) => `<span class="code-inline">${escapeHtml(s)}</span>`).join('') || '<span class="card-badge badge-neutral">Any (default)</span>'}
+              </div>
+            </td>
+            <td>${renderAppPolicyBadge(a)}</td>
             <td>${renderAppProfileBadge(a)}</td>
             <td>
               <button type="button" class="btn btn-secondary btn-sm edit-app-btn" data-id="${escapeHtml(a.id)}">Configure</button>
@@ -1360,7 +1395,11 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     } else if (type === 'app') {
       const isPublic = Boolean(record?.public);
-      await refreshTokenProfileStore();
+      const [, teamsResp] = await Promise.all([
+        refreshTokenProfileStore(),
+        api.getTeams().catch(() => ({ data: [] }))
+      ]);
+      const availableTeams = teamsResp?.data || [];
       const currentProfileID = record?.token_profile_id || '';
       const profileOptions = [
         `<option value="" ${!currentProfileID ? 'selected' : ''}>Built-in default${builtinTokenProfile ? ` (${escapeHtml(summarizeProfile(builtinTokenProfile))})` : ''}</option>`,
@@ -1370,6 +1409,30 @@ document.addEventListener('DOMContentLoaded', () => {
           ? [`<option value="${escapeHtml(currentProfileID)}" selected>Missing profile: ${escapeHtml(currentProfileID)}</option>`]
           : [])
       ].join('');
+
+      const appScopesValue = record ? (record.scopes || []).join(', ') : 'openid, profile, email';
+      const policy = record?.access_policy || {};
+      const policyEnabled = isAccessPolicyActive(record?.access_policy);
+      const policyHasContent = Boolean(
+        policyEnabled ||
+        policy.allowed_users?.length ||
+        policy.allowed_teams?.length ||
+        policy.allowed_groups?.length ||
+        (policy.required_claims && Object.keys(policy.required_claims).length)
+      );
+      const assignedTeamIDs = policy.allowed_teams || [];
+      const knownTeamIDs = new Set(availableTeams.map((t) => t.id));
+      const extraTeams = assignedTeamIDs.filter((id) => !knownTeamIDs.has(id));
+      const policyTeamsHTML = availableTeams.map((t) => `
+        <label class="checkbox-label">
+          <input type="checkbox" name="mPolicyTeams" value="${escapeHtml(t.id)}" ${assignedTeamIDs.includes(t.id) ? 'checked' : ''} />
+          <span><strong>${escapeHtml(t.name)}</strong> <span class="code-inline">${escapeHtml(t.id)}</span></span>
+        </label>
+      `).join('') || '<div style="font-size:0.8rem; color:var(--ink-muted);">No organization teams defined under RBAC &rarr; Teams.</div>';
+      const requiredClaimsText = Object.entries(policy.required_claims || {})
+        .map(([k, vals]) => `${k} = ${(vals || []).join(', ')}`)
+        .join('\n');
+
       modalBody.innerHTML = `
         <div class="form-row-2">
           <div class="form-group">
@@ -1406,16 +1469,72 @@ document.addEventListener('DOMContentLoaded', () => {
             <input type="text" id="mAudiences" class="mono-input" value="${escapeHtml((record?.audiences || []).join(', '))}" placeholder="api.acme.com" />
           </div>
         </div>
-        <div class="form-group">
-          <label for="mAllowedIdps">Allowed Upstream IdP IDs (comma separated)</label>
-          <input type="text" id="mAllowedIdps" class="mono-input" value="${escapeHtml((record?.allowed_idps || []).join(', '))}" placeholder="google, github" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="mAllowedIdps">Allowed Upstream IdP IDs (comma separated)</label>
+            <input type="text" id="mAllowedIdps" class="mono-input" value="${escapeHtml((record?.allowed_idps || []).join(', '))}" placeholder="google, github" />
+          </div>
+          <div class="form-group">
+            <label for="mAppScopes">Application OIDC Scopes (comma or space separated)</label>
+            <input type="text" id="mAppScopes" class="mono-input" value="${escapeHtml(appScopesValue)}" placeholder="openid, profile, email, read:orders" />
+            <span class="form-hint">Enforced at <span class="code-inline">/oauth/v2/authorize</span>. Leave blank to allow any requested scope.</span>
+          </div>
         </div>
         <div class="form-group">
           <label for="mTokenProfile">Token Profile</label>
           <select id="mTokenProfile">${profileOptions}</select>
           <span class="form-hint">Controls access/ID token lifetimes and refresh-token policy. Manage profiles under <strong>Token Profiles</strong>.</span>
         </div>
+        <details class="advanced-panel" ${policyHasContent ? 'open' : ''}>
+          <summary>Access Control Policy (Users, Teams, Groups &amp; Custom Claims)</summary>
+          <div class="toggle-row" style="margin-top: 8px;">
+            <div>
+              <div style="font-weight: 700; font-size: 0.83rem;">Restrict Application Access</div>
+              <div style="font-size: 0.75rem; color: var(--ink-muted);">When enabled, only users matching the rules below can log in or refresh tokens for this app.</div>
+            </div>
+            <input type="checkbox" id="mPolicyEnabled" ${policyEnabled ? 'checked' : ''} />
+          </div>
+          <div id="mPolicyFields">
+            <div class="form-group">
+              <label for="mPolicyMatchMode">Rule Evaluation Mode</label>
+              <select id="mPolicyMatchMode">
+                <option value="all" ${(policy.match_mode || 'all') !== 'any' ? 'selected' : ''}>Identity allow-lists AND required claims must both match (Default)</option>
+                <option value="any" ${policy.match_mode === 'any' ? 'selected' : ''}>Identity allow-lists OR required claims match</option>
+              </select>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="mPolicyUsers">Allowed Users (emails or subjects, comma separated)</label>
+                <input type="text" id="mPolicyUsers" class="mono-input" value="${escapeHtml((policy.allowed_users || []).join(', '))}" placeholder="alice@acme.com, google_109283" />
+              </div>
+              <div class="form-group">
+                <label for="mPolicyGroups">Allowed Upstream Groups (comma separated)</label>
+                <input type="text" id="mPolicyGroups" class="mono-input" value="${escapeHtml((policy.allowed_groups || []).join(', '))}" placeholder="engineering, security-admins" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Allowed Organization Teams</label>
+              <div class="select-list-box">${policyTeamsHTML}</div>
+            </div>
+            <div class="form-group">
+              <label for="mPolicyExtraTeams">Additional Upstream Team IDs / Names (comma separated)</label>
+              <input type="text" id="mPolicyExtraTeams" class="mono-input" value="${escapeHtml(extraTeams.join(', '))}" placeholder="platform-team, sre" />
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="mPolicyClaims">Required Claims (one <span class="code-inline">claim = val1, val2</span> per line)</label>
+              <textarea id="mPolicyClaims" rows="3" placeholder="department = engineering, security&#10;roles = admin">${escapeHtml(requiredClaimsText)}</textarea>
+              <span class="form-hint">Matches custom claims mapped on the IdP (<span class="code-inline">custom_claims</span>) or normalized claims (<span class="code-inline">roles</span>, <span class="code-inline">groups</span>, <span class="code-inline">teams</span>, <span class="code-inline">email</span>, <span class="code-inline">original_idp</span>).</span>
+            </div>
+          </div>
+        </details>
       `;
+      const syncPolicyFields = () => {
+        const on = document.getElementById('mPolicyEnabled').checked;
+        document.querySelectorAll('#mPolicyFields input, #mPolicyFields select, #mPolicyFields textarea').forEach((el) => { el.disabled = !on; });
+        document.getElementById('mPolicyFields').style.opacity = on ? '1' : '0.5';
+      };
+      document.getElementById('mPolicyEnabled').addEventListener('change', syncPolicyFields);
+      syncPolicyFields();
     } else if (type === 'token_profile') {
       const isNew = !record;
       const base = record || (await ensureBuiltinTokenProfile()) || {};
@@ -1463,6 +1582,15 @@ document.addEventListener('DOMContentLoaded', () => {
       const isNew = !record;
       const presetVal = record?.preset || (['google', 'github', 'microsoft', 'facebook', 'instagram', 'mock'].includes(record?.id) ? record.id : (record?.type === 'mock' ? 'mock' : 'custom'));
       const cm = record?.claim_mapping || {};
+      const customMappingText = Object.entries(cm.custom || {})
+        .map(([k, v]) => `${k} = ${v}`)
+        .join('\n');
+      const hasAdvancedConfig = Boolean(
+        presetVal === 'custom' ||
+        record?.scopes?.length ||
+        cm.groups || cm.roles || cm.teams ||
+        (cm.custom && Object.keys(cm.custom).length)
+      );
       modalBody.innerHTML = `
         <div class="form-row-2">
           <div class="form-group">
@@ -1496,8 +1624,13 @@ document.addEventListener('DOMContentLoaded', () => {
             <input type="password" id="mClientSecret" class="mono-input" value="${escapeHtml(record?.client_secret || '')}" placeholder="Leave blank to keep existing" />
           </div>
         </div>
-        <details class="advanced-panel" ${presetVal === 'custom' ? 'open' : ''}>
-          <summary>Custom Endpoints &amp; Declarative Claim Mapping (optional for presets)</summary>
+        <details class="advanced-panel" ${hasAdvancedConfig ? 'open' : ''}>
+          <summary>Upstream Scopes, Endpoints &amp; Claim Mapping</summary>
+          <div class="form-group">
+            <label for="mIdpScopes">Upstream Scopes Requested from Provider (comma or space separated)</label>
+            <input type="text" id="mIdpScopes" class="mono-input" value="${escapeHtml((record?.scopes || []).join(', '))}" placeholder="openid, profile, email, groups" />
+            <span class="form-hint">Leave blank to use preset defaults (e.g. <span class="code-inline">openid email profile</span>).</span>
+          </div>
           <div class="form-group">
             <label for="mAuthURL">Authorize URL</label>
             <input type="url" id="mAuthURL" class="mono-input" value="${escapeHtml(record?.authorize_url || '')}" placeholder="https://idp.example.com/oauth2/authorize" />
@@ -1529,6 +1662,21 @@ document.addEventListener('DOMContentLoaded', () => {
               <label for="mMapGroups">Groups Field</label>
               <input type="text" id="mMapGroups" class="mono-input" value="${escapeHtml(cm.groups || '')}" placeholder="groups" />
             </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="mMapRoles">Roles Field</label>
+              <input type="text" id="mMapRoles" class="mono-input" value="${escapeHtml(cm.roles || '')}" placeholder="roles" />
+            </div>
+            <div class="form-group">
+              <label for="mMapTeams">Teams Field</label>
+              <input type="text" id="mMapTeams" class="mono-input" value="${escapeHtml(cm.teams || '')}" placeholder="teams" />
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label for="mMapCustom">Custom Claim Mappings (one <span class="code-inline">claim_name = upstream.json.path</span> per line)</label>
+            <textarea id="mMapCustom" rows="3" placeholder="department = org.department&#10;tier = plan">${escapeHtml(customMappingText)}</textarea>
+            <span class="form-hint">Extracted into <span class="code-inline">custom_claims</span> in Auth Pole JWTs and available in app access policies.</span>
           </div>
         </details>
       `;
@@ -1710,6 +1858,50 @@ document.addEventListener('DOMContentLoaded', () => {
     return String(val || '').split(',').map((s) => s.trim()).filter(Boolean);
   }
 
+  function splitScopes(val) {
+    return Array.from(new Set(String(val || '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)));
+  }
+
+  function parseRequiredClaimsText(val) {
+    const out = {};
+    const lines = String(val || '').split('\n');
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const idx = line.indexOf('=');
+      if (idx <= 0) {
+        throw new Error(`Invalid required claim rule "${line}". Use "claim = val1, val2".`);
+      }
+      const key = line.slice(0, idx).trim();
+      const vals = splitCSV(line.slice(idx + 1));
+      if (vals.length === 0) {
+        throw new Error(`Required claim "${key}" must specify at least one allowed value.`);
+      }
+      out[key] = vals;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+
+  function parseCustomMappingsText(val) {
+    const out = {};
+    const lines = String(val || '').split('\n');
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const idx = line.indexOf('=');
+      if (idx <= 0) {
+        throw new Error(`Invalid custom claim mapping "${line}". Use "claim_name = upstream.path".`);
+      }
+      const key = line.slice(0, idx).trim();
+      const path = line.slice(idx + 1).trim();
+      if (!path) {
+        throw new Error(`Custom claim mapping "${key}" must specify an upstream JSON path.`);
+      }
+      out[key] = path;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+
   async function handleSaveRecord() {
     if (!editingRecord) return;
     const { type, record } = editingRecord;
@@ -1742,6 +1934,22 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         await api.inviteUser({ email, name, role_ids: selectedRoles });
       } else if (type === 'app') {
+        const policyEnabled = Boolean(document.getElementById('mPolicyEnabled').checked);
+        const allowedUsers = splitCSV(document.getElementById('mPolicyUsers').value);
+        const checkedTeams = Array.from(document.querySelectorAll('input[name="mPolicyTeams"]:checked')).map((cb) => cb.value);
+        const extraTeams = splitCSV(document.getElementById('mPolicyExtraTeams').value);
+        const allowedTeams = Array.from(new Set([...checkedTeams, ...extraTeams]));
+        const allowedGroups = splitCSV(document.getElementById('mPolicyGroups').value);
+        const requiredClaims = parseRequiredClaimsText(document.getElementById('mPolicyClaims').value);
+        const matchMode = document.getElementById('mPolicyMatchMode').value;
+
+        const hasPolicyRules = Boolean(
+          allowedUsers.length ||
+          allowedTeams.length ||
+          allowedGroups.length ||
+          requiredClaims
+        );
+
         const appData = {
           id: document.getElementById('mID').value.trim(),
           client_id: document.getElementById('mID').value.trim(),
@@ -1753,9 +1961,19 @@ document.addEventListener('DOMContentLoaded', () => {
           audiences: splitCSV(document.getElementById('mAudiences').value),
           allowed_idps: splitCSV(document.getElementById('mAllowedIdps').value),
           token_profile_id: document.getElementById('mTokenProfile').value,
-          scopes: record?.scopes || ['openid', 'profile', 'email'],
+          scopes: splitScopes(document.getElementById('mAppScopes').value),
           version: expectedVersion
         };
+        if (policyEnabled || hasPolicyRules) {
+          appData.access_policy = {
+            enabled: policyEnabled,
+            match_mode: matchMode,
+            allowed_users: allowedUsers,
+            allowed_teams: allowedTeams,
+            allowed_groups: allowedGroups,
+            required_claims: requiredClaims
+          };
+        }
         await api.saveApp(appData, expectedVersion);
       } else if (type === 'token_profile') {
         const id = document.getElementById('mID').value.trim();
@@ -1788,6 +2006,7 @@ document.addEventListener('DOMContentLoaded', () => {
           mock: 'mock',
           custom: 'oidc'
         };
+        const customMappings = parseCustomMappingsText(document.getElementById('mMapCustom').value);
         const idpData = {
           id: document.getElementById('mID').value.trim() || providerSel,
           name: document.getElementById('mName').value.trim() || providerSel,
@@ -1798,11 +2017,15 @@ document.addEventListener('DOMContentLoaded', () => {
           authorize_url: document.getElementById('mAuthURL').value.trim(),
           token_url: document.getElementById('mTokenURL').value.trim(),
           user_info_url: document.getElementById('mUserInfoURL').value.trim(),
+          scopes: splitScopes(document.getElementById('mIdpScopes').value),
           claim_mapping: {
             subject: document.getElementById('mMapSubject').value.trim(),
             email: document.getElementById('mMapEmail').value.trim(),
             name: document.getElementById('mMapName').value.trim(),
-            groups: document.getElementById('mMapGroups').value.trim()
+            groups: document.getElementById('mMapGroups').value.trim(),
+            roles: document.getElementById('mMapRoles').value.trim(),
+            teams: document.getElementById('mMapTeams').value.trim(),
+            custom: customMappings
           },
           enabled: record ? record.enabled : true,
           version: expectedVersion

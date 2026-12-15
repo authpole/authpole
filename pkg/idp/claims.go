@@ -150,6 +150,19 @@ func effectiveProvider(p *models.IdentityProvider) models.IdentityProvider {
 	if m.Roles == "" {
 		m.Roles = preset.Mapping.Roles
 	}
+	if m.Teams == "" {
+		m.Teams = preset.Mapping.Teams
+	}
+	if len(preset.Mapping.Custom) > 0 {
+		mergedCustom := make(map[string]string, len(preset.Mapping.Custom)+len(m.Custom))
+		for k, v := range preset.Mapping.Custom {
+			mergedCustom[k] = v
+		}
+		for k, v := range m.Custom {
+			mergedCustom[k] = v
+		}
+		m.Custom = mergedCustom
+	}
 
 	return merged
 }
@@ -320,12 +333,47 @@ func (e *IDPEngine) fetchUpstreamClaims(
 		PreferredUser:   username,
 		Groups:          stringsField(profile, cfg.ClaimMapping.Groups),
 		Roles:           stringsField(profile, cfg.ClaimMapping.Roles),
+		Teams:           stringsField(profile, cfg.ClaimMapping.Teams),
 	}
 	if len(claims.Roles) == 0 {
 		claims.Roles = []string{"user"}
 	}
+	if len(cfg.ClaimMapping.Custom) > 0 {
+		custom := make(map[string]any)
+		for claimName, path := range cfg.ClaimMapping.Custom {
+			claimName = strings.TrimSpace(claimName)
+			path = strings.TrimSpace(path)
+			if claimName == "" || path == "" {
+				continue
+			}
+			if raw, ok := lookupField(profile, path); ok && raw != nil {
+				custom[claimName] = normalizeClaimValue(raw)
+			}
+		}
+		if len(custom) > 0 {
+			claims.CustomClaims = custom
+		}
+	}
 
 	return claims, nil
+}
+
+func normalizeClaimValue(raw any) any {
+	switch v := raw.(type) {
+	case float64:
+		if v == float64(int64(v)) {
+			return int64(v)
+		}
+		return v
+	case []any:
+		out := make([]any, 0, len(v))
+		for _, item := range v {
+			out = append(out, normalizeClaimValue(item))
+		}
+		return out
+	default:
+		return raw
+	}
 }
 
 // maxProfileBytes bounds a profile response so a hostile or broken upstream cannot

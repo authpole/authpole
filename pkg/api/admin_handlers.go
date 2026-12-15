@@ -207,7 +207,7 @@ func (h *AdminHandler) HandleUserOrganizations(w http.ResponseWriter, r *http.Re
 
 func (h *AdminHandler) EnableCORS(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Expected-Version, X-Organization-ID, X-Tenant-ID, X-Admin-Token, X-App-ID, X-Expected-Audience")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Expected-Version, X-Organization-ID, X-Tenant-ID, X-Admin-Token, X-App-ID, X-Expected-Audience, X-Required-Scopes")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 
 	if r.Method == http.MethodOptions {
@@ -443,6 +443,14 @@ func (h *AdminHandler) HandleApps(w http.ResponseWriter, r *http.Request) {
 			h.renderError(w, err, http.StatusBadRequest)
 			return
 		}
+		app.Scopes = models.NormalizeScopes(app.Scopes)
+		if app.AccessPolicy != nil {
+			app.AccessPolicy.Normalize()
+			if err := app.AccessPolicy.Validate(); err != nil {
+				h.renderError(w, err, http.StatusBadRequest)
+				return
+			}
+		}
 
 		expectedVersion := r.Header.Get("X-Expected-Version")
 		if expectedVersion == "" {
@@ -549,6 +557,22 @@ func (h *AdminHandler) HandleIDPs(w http.ResponseWriter, r *http.Request) {
 		} else if item.OrganizationID != orgID {
 			h.renderError(w, fmt.Errorf("identity provider organization_id %q does not match target organization %q", item.OrganizationID, orgID), http.StatusBadRequest)
 			return
+		}
+		item.Scopes = models.NormalizeScopes(item.Scopes)
+		if len(item.ClaimMapping.Custom) > 0 {
+			cleanedCustom := make(map[string]string, len(item.ClaimMapping.Custom))
+			for k, v := range item.ClaimMapping.Custom {
+				ck := strings.TrimSpace(k)
+				cv := strings.TrimSpace(v)
+				if ck != "" && cv != "" {
+					cleanedCustom[ck] = cv
+				}
+			}
+			if len(cleanedCustom) == 0 {
+				item.ClaimMapping.Custom = nil
+			} else {
+				item.ClaimMapping.Custom = cleanedCustom
+			}
 		}
 
 		expectedVersion := r.Header.Get("X-Expected-Version")
