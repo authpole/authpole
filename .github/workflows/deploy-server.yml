@@ -82,18 +82,13 @@ jobs:
 
       - name: Update AWS Lambda function code
         run: |
-          if aws lambda get-function --function-name "${LAMBDA_FUNCTION_NAME}" --region "${AWS_REGION}" >/dev/null 2>&1; then
-            aws lambda update-function-code \
-              --function-name "${LAMBDA_FUNCTION_NAME}" \
-              --s3-bucket "${S3_BUCKET}" \
-              --s3-key "${LAMBDA_S3_KEY}" \
-              --region "${AWS_REGION}" \
-              --no-cli-pager
-            aws lambda wait function-updated-v2 \
-              --function-name "${LAMBDA_FUNCTION_NAME}" \
-              --region "${AWS_REGION}"
-            echo "✅ Lambda function '${LAMBDA_FUNCTION_NAME}' updated successfully."
-          else
-            echo "ℹ️ Lambda function '${LAMBDA_FUNCTION_NAME}' does not exist yet."
-            echo "   Package uploaded to s3://${S3_BUCKET}/${LAMBDA_S3_KEY} — run the Terraform workflow with apply=true to create the Lambda function."
-          fi
+          aws lambda update-function-code \
+            --function-name "${LAMBDA_FUNCTION_NAME}" \
+            --s3-bucket "${S3_BUCKET}" \
+            --s3-key "${LAMBDA_S3_KEY}" \
+            --region "${AWS_REGION}" \
+            --no-cli-pager
+          aws lambda wait function-updated-v2 \
+            --function-name "${LAMBDA_FUNCTION_NAME}" \
+            --region "${AWS_REGION}"
+          echo "✅ Lambda function '${LAMBDA_FUNCTION_NAME}' updated successfully."
