@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "name": "Auth Pole",
+  "description": "Zero-database, multi-tenant OIDC federation broker and mTLS-proven SPIFFE JWT-SVID issuer in Go.",
+  "url": "https://authpole.com/",
+  "api_base_url": "https://access.authpole.com",
+  "console_url": "https://console.authpole.com",
+  "repository": "https://github.com/authpole/authpole",
+  "go_module": "github.com/authpole/authpole",
+  "documentation": {
+    "llms_txt": "https://authpole.com/llms.txt",
+    "llms_full_txt": "https://authpole.com/llms-full.txt",
+    "openapi": "https://authpole.com/openapi.json",
+    "docs_home": "https://authpole.com/docs/",
+    "go_sdk": "https://authpole.com/docs/go-sdk.html",
+    "oidc_federation": "https://authpole.com/docs/oidc-federation.html",
+    "spiffe": "https://authpole.com/docs/spiffe.html",
+    "compare": "https://authpole.com/compare/"
+  },
+  "protocols": [
+    "OpenID Connect 1.0",
+    "OAuth 2.0 Authorization Code + S256 PKCE",
+    "RFC 8414 OAuth 2.0 Authorization Server Metadata",
+    "JWKS (RS256)",
+    "SPIFFE JWT-SVID (mTLS Proof-of-Possession)"
+  ],
+  "well_known_endpoints": {
+    "openid_configuration": "https://access.authpole.com/.well-known/openid-configuration",
+    "oauth_authorization_server": "https://access.authpole.com/.well-known/oauth-authorization-server",
+    "jwks": "https://access.authpole.com/.well-known/jwks.json",
+    "spiffe_bundle": "https://access.authpole.com/.well-known/spiffe/bundle"
+  },
+  "capabilities": [
+    "zero_user_database",
+    "multi_tenant_host_isolation",
+    "declarative_claim_mapping",
+    "spiffe_mtls_jwt_svid",
+    "s3_etag_cas_persistence",
+    "embeddable_go_library"
+  ]
+}

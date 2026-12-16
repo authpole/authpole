@@ -1,0 +1,323 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Auth Pole API",
+    "version": "1.0.0",
+    "summary": "Zero-database multi-tenant OIDC federation broker and mTLS-proven SPIFFE JWT-SVID issuer.",
+    "description": "Auth Pole exposes standard OpenID Connect Discovery, RFC 8414 Authorization Server Metadata, JWKS, OAuth 2.0 Authorization Code + S256 PKCE flows, mTLS-authenticated SPIFFE JWT-SVID issuance, access-path token validation, and S3 CAS-versioned Admin Control Plane endpoints.",
+    "contact": {
+      "name": "Auth Pole",
+      "url": "https://authpole.com/"
+    },
+    "license": {
+      "name": "Apache 2.0",
+      "identifier": "Apache-2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://access.authpole.com",
+      "description": "Production Auth Pole API (AWS Lambda + API Gateway + S3 CAS)"
+    },
+    {
+      "url": "http://localhost:8080",
+      "description": "Local Auth Pole standalone server"
+    }
+  ],
+  "tags": [
+    { "name": "Discovery", "description": "OIDC, RFC 8414, JWKS, and SPIFFE Trust Bundle metadata" },
+    { "name": "OIDC", "description": "OAuth 2.0 / OIDC authorization code and PKCE flows" },
+    { "name": "SPIFFE", "description": "Machine-to-machine mutual TLS SPIFFE JWT-SVID issuance" },
+    { "name": "Validation", "description": "Access-path bearer token verification" },
+    { "name": "Admin", "description": "CAS-versioned multi-tenant control plane APIs" }
+  ],
+  "paths": {
+    "/.well-known/openid-configuration": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "OIDC Discovery Metadata",
+        "description": "Returns OpenID Connect Provider metadata. Also available per tenant at /organizations/{org_id}/.well-known/openid-configuration.",
+        "parameters": [
+          { "name": "organization", "in": "query", "schema": { "type": "string", "default": "default" } }
+        ],
+        "responses": {
+          "200": { "description": "OIDC provider configuration JSON" }
+        }
+      }
+    },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "RFC 8414 OAuth 2.0 Authorization Server Metadata",
+        "description": "Returns OAuth 2.0 Authorization Server Metadata for MCP clients and OAuth2 agents.",
+        "parameters": [
+          { "name": "organization", "in": "query", "schema": { "type": "string", "default": "default" } }
+        ],
+        "responses": {
+          "200": { "description": "OAuth 2.0 Authorization Server Metadata JSON" }
+        }
+      }
+    },
+    "/.well-known/jwks.json": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "JSON Web Key Set (JWKS)",
+        "description": "Returns active RS256 public keys for offline JWT signature verification.",
+        "parameters": [
+          { "name": "organization", "in": "query", "schema": { "type": "string", "default": "default" } },
+          { "name": "app_id", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "JWKS payload" }
+        }
+      }
+    },
+    "/.well-known/spiffe/bundle": {
+      "get": {
+        "tags": ["Discovery", "SPIFFE"],
+        "summary": "SPIFFE Trust Bundle",
+        "description": "Returns the tenant's SPIFFE Trust Bundle (JWKS) for offline verification of 15-minute JWT-SVIDs.",
+        "parameters": [
+          { "name": "organization", "in": "query", "schema": { "type": "string", "default": "default" } }
+        ],
+        "responses": {
+          "200": { "description": "SPIFFE trust bundle JSON" }
+        }
+      }
+    },
+    "/oauth/v2/authorize": {
+      "get": {
+        "tags": ["OIDC"],
+        "summary": "OIDC Authorization Endpoint",
+        "description": "Initiates Authorization Code flow with S256 PKCE enforcement for public clients and exact redirect_uri matching.",
+        "parameters": [
+          { "name": "client_id", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "redirect_uri", "in": "query", "required": true, "schema": { "type": "string", "format": "uri" } },
+          { "name": "response_type", "in": "query", "schema": { "type": "string", "enum": ["code"], "default": "code" } },
+          { "name": "scope", "in": "query", "schema": { "type": "string", "default": "openid profile email" } },
+          { "name": "state", "in": "query", "schema": { "type": "string" } },
+          { "name": "code_challenge", "in": "query", "schema": { "type": "string" } },
+          { "name": "code_challenge_method", "in": "query", "schema": { "type": "string", "enum": ["S256"] } },
+          { "name": "nonce", "in": "query", "schema": { "type": "string" } },
+          { "name": "idp", "in": "query", "schema": { "type": "string" } },
+          { "name": "idp_hint", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "302": { "description": "Redirect to upstream Identity Provider" },
+          "400": { "description": "Invalid request or unauthorized scope" }
+        }
+      }
+    },
+    "/oauth/v2/token": {
+      "post": {
+        "tags": ["OIDC"],
+        "summary": "OIDC Token Endpoint",
+        "description": "Exchanges an authorization code (with PKCE verifier or client secret) or rotating refresh token for tenant-scoped RS256 access and ID JWTs.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "required": ["grant_type", "client_id"],
+                "properties": {
+                  "grant_type": { "type": "string", "enum": ["authorization_code", "refresh_token"] },
+                  "client_id": { "type": "string" },
+                  "client_secret": { "type": "string" },
+                  "code": { "type": "string" },
+                  "redirect_uri": { "type": "string" },
+                  "code_verifier": { "type": "string" },
+                  "refresh_token": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Access token, ID token, and optional rotating refresh token" },
+          "400": { "description": "Invalid grant or client credentials" }
+        }
+      }
+    },
+    "/api/v1/spiffe/svid": {
+      "post": {
+        "tags": ["SPIFFE"],
+        "summary": "Issue 15-Minute SPIFFE JWT-SVID (mTLS Required)",
+        "description": "Exchanges mutual TLS client certificate proof-of-possession (r.TLS.PeerCertificates or verified terminating proxy) for a short-lived SPIFFE JWT-SVID.",
+        "parameters": [
+          { "name": "X-Organization-ID", "in": "header", "schema": { "type": "string", "default": "default" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["workload_id"],
+                "properties": {
+                  "workload_id": { "type": "string" },
+                  "audience": { "type": "string" },
+                  "requested_scopes": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Signed 15-minute SPIFFE JWT-SVID" },
+          "401": { "description": "mTLS client certificate missing, untrusted, or fingerprint mismatch" },
+          "404": { "description": "Workload not found" }
+        }
+      }
+    },
+    "/api/v1/auth/validate": {
+      "get": {
+        "tags": ["Validation"],
+        "summary": "Access-Path Bearer Token Verification",
+        "description": "Validates an Auth Pole access JWT against tenant issuer, required target audience (X-Expected-Audience), token_use=access, and optional required scopes.",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "X-Expected-Audience", "in": "header", "required": true, "schema": { "type": "string" } },
+          { "name": "X-Organization-ID", "in": "header", "schema": { "type": "string", "default": "default" } },
+          { "name": "X-App-ID", "in": "header", "schema": { "type": "string" } },
+          { "name": "X-Required-Scopes", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "Token valid; returns normalized claims" },
+          "400": { "description": "Missing X-Expected-Audience" },
+          "401": { "description": "Invalid, expired, or non-access token" },
+          "403": { "description": "Missing required scope (insufficient_scope)" }
+        }
+      }
+    },
+    "/api/v1/organizations": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List Organizations",
+        "security": [{ "BearerAuth": [] }],
+        "responses": { "200": { "description": "Array of organizations" } }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Create or Update Organization (CAS)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "X-Expected-Version", "in": "header", "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "Saved organization" },
+          "409": { "description": "CAS conflict (cas_conflict)" }
+        }
+      }
+    },
+    "/api/v1/apps": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List Applications in Organization",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Array of applications" } }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Create or Update Application (CAS)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } },
+          { "name": "X-Expected-Version", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Saved application" }, "409": { "description": "CAS conflict" } }
+      }
+    },
+    "/api/v1/idps": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List Upstream Identity Providers",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Array of upstream IdPs" } }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Create or Update Upstream Identity Provider (CAS)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } },
+          { "name": "X-Expected-Version", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Saved IdP" }, "409": { "description": "CAS conflict" } }
+      }
+    },
+    "/api/v1/token-profiles": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List Token Profiles",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Array of token profiles" } }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Create or Update Token Profile (CAS)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } },
+          { "name": "X-Expected-Version", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Saved token profile" }, "409": { "description": "CAS conflict" } }
+      }
+    },
+    "/api/v1/keys": {
+      "get": {
+        "tags": ["Admin"],
+        "summary": "List Active Signing Keys",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Array of signing keys (private keys redacted)" } }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "summary": "Generate New RSA-2048 Signing Key",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Generated signing key metadata" } }
+      }
+    },
+    "/api/v1/admin/spiffe/workloads": {
+      "get": {
+        "tags": ["Admin", "SPIFFE"],
+        "summary": "List Registered SPIFFE Workloads",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [{ "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "Array of SPIFFE workloads" } }
+      },
+      "post": {
+        "tags": ["Admin", "SPIFFE"],
+        "summary": "Register or Update SPIFFE Workload (CAS)",
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "X-Organization-ID", "in": "header", "schema": { "type": "string" } },
+          { "name": "X-Expected-Version", "in": "header", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Saved SPIFFE workload" }, "409": { "description": "CAS conflict" } }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "tags": ["Discovery"],
+        "summary": "Health Check",
+        "responses": {
+          "200": { "description": "Service healthy" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  }
+}

@@ -2,6 +2,8 @@
 
 **Zero-database OIDC federation and SPIFFE workload identity — as a standalone Go binary or an embedded library.**
 
+[Website](https://authpole.com) · [Documentation](https://authpole.com/docs/) · [Go Reference](https://pkg.go.dev/github.com/authpole/authpole) · [OpenAPI 3.1](https://authpole.com/openapi.json) · [llms.txt](https://authpole.com/llms.txt) · [Admin Console](https://console.authpole.com) · [Apache-2.0 License](LICENSE)
+
 Auth Pole sits between your applications, your services, and your customers' upstream identity providers (Google, GitHub, Microsoft Entra, Okta, or any OIDC/OAuth2 IdP). It normalizes upstream profiles into clean, tenant-scoped RS256 JWTs and issues mTLS-proven, 15-minute SPIFFE JWT-SVIDs for machine-to-machine authentication — **without storing passwords or maintaining a shadow user database**.
 
 ---

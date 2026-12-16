@@ -52,8 +52,9 @@ func NewServer(store storage.Storage, c *cache.MemoryCache) *Server {
 }
 
 func (s *Server) routes() {
-	// OIDC Protocol Endpoints
+	// OIDC & RFC 8414 OAuth 2.0 Discovery Endpoints
 	s.mux.HandleFunc("/.well-known/openid-configuration", s.oidc.WellKnownConfig)
+	s.mux.HandleFunc("/.well-known/oauth-authorization-server", s.oidc.WellKnownConfig)
 	s.mux.HandleFunc("/.well-known/jwks.json", s.oidc.JWKS)
 
 	orgSubHandler := func(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +75,7 @@ func (s *Server) routes() {
 		}
 
 		switch subpath {
-		case "/.well-known/openid-configuration":
+		case "/.well-known/openid-configuration", "/.well-known/oauth-authorization-server":
 			s.oidc.WellKnownConfig(w, scoped)
 		case "/.well-known/jwks.json":
 			s.oidc.JWKS(w, scoped)
@@ -198,6 +199,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/v1/admin/spiffe/workloads", s.spiffe.HandleWorkloads)
 	s.mux.HandleFunc("/api/v1/admin/spiffe/workloads/", s.spiffe.HandleWorkloads)
 
+	// Crawler policy for API/IDP host (allow protocol discovery, disallow auth flows/admin APIs)
+	s.mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("User-agent: *\nAllow: /.well-known/\nDisallow: /oauth/\nDisallow: /api/\nDisallow: /spiffe/\n"))
+	})
+
 	// Health check
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if s.admin.EnableCORS(w, r) {
@@ -211,10 +218,11 @@ func (s *Server) routes() {
 // publicReadPaths are safe to expose to any origin: they return only public
 // verification material and protocol metadata, no caller-specific data.
 var publicReadPaths = map[string]bool{
-	"/.well-known/openid-configuration": true,
-	"/.well-known/jwks.json":            true,
-	"/.well-known/spiffe/bundle":        true,
-	"/healthz":                          true,
+	"/.well-known/openid-configuration":        true,
+	"/.well-known/oauth-authorization-server":  true,
+	"/.well-known/jwks.json":                   true,
+	"/.well-known/spiffe/bundle":               true,
+	"/healthz":                                 true,
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -250,6 +258,7 @@ func (s *Server) applyCORS(w http.ResponseWriter, r *http.Request) {
 	if publicReadPaths[r.URL.Path] ||
 		strings.HasSuffix(r.URL.Path, "/.well-known/jwks.json") ||
 		strings.HasSuffix(r.URL.Path, "/.well-known/openid-configuration") ||
+		strings.HasSuffix(r.URL.Path, "/.well-known/oauth-authorization-server") ||
 		strings.HasSuffix(r.URL.Path, "/.well-known/spiffe/bundle") ||
 		strings.HasSuffix(r.URL.Path, "/.well-known/spiffe-bundle.json") ||
 		strings.HasPrefix(r.URL.Path, "/api/v1/") {

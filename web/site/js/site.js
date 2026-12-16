@@ -249,89 +249,19 @@ mux.Handle("/", provider.Handler())
 
   renderProtocolExplorer();
 
-  // Integration Code Workbench
-  const snippets = {
-    'go-embed': `package main
-
-import (
-    "net/http"
-
-    "github.com/authpole/authpole"
-    "github.com/authpole/authpole/pkg/storage"
-)
-
-func main() {
-    store, _ := storage.NewFSStorage("./data")
-
-    provider, err := authpole.New(authpole.Config{
-        Storage:        store,
-        IssuerResolver: authpole.IssuerFromHostPattern("https://%s.example.com"),
-        TenantResolver: authpole.TenantFromHost("example.com", "app", "admin", "www"),
-        RequireTenant:  true,
-    })
-    if err != nil {
-        panic(err)
-    }
-
-    mux := http.NewServeMux()
-    mux.Handle("/", provider.Handler())
-
-    // Inside any protected handler:
-    // claims, err := provider.VerifyAccessToken(r.Context(), orgID, "my-api", bearerToken)
-    http.ListenAndServe(":8080", mux)
-}`,
-    standalone: `# 1. Build and start Auth Pole with local storage (or pass -s3-bucket for AWS S3 CAS)
-go build -o bin/authpole ./cmd/server
-./bin/authpole -port=8080 -data-dir=./data
-
-# 2. Verify live discovery and JWKS endpoints
-curl -s http://localhost:8080/.well-known/openid-configuration | jq .
-curl -s "http://localhost:8080/.well-known/jwks.json?organization=default" | jq .
-
-# 3. Launch the static Admin Console
-npx serve web/admin -p 3000`,
-    'verify-node': `// Offline RS256 verification using tenant JWKS (Node.js / Web Crypto / jose)
-import { createRemoteJWKSet, jwtVerify } from 'jose';
-
-const issuer = 'https://acme.example.com';
-const jwks = createRemoteJWKSet(
-  new URL(\`\${issuer}/organizations/acme/.well-known/jwks.json\`)
-);
-
-export async function verifyAccessToken(bearerToken) {
-  const { payload } = await jwtVerify(bearerToken, jwks, {
-    issuer,
-    audience: 'billing-api',
-  });
-
-  if (payload.token_use !== 'access') {
-    throw new Error('Rejected non-access token');
-  }
-
-  return payload; // { sub, upstream_subject, email, organization_id, scope }
-}`,
-    'spiffe-curl': `# 1. Workload presents its mTLS client certificate + private key to mint a 15-min SVID
-curl --cert workload.pem --key workload.key \\
-  -X POST https://authpole.example.com/api/v1/spiffe/svid \\
-  -H "X-Organization-ID: acme" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "workload_id": "payment_service",
-    "audience": "spiffe://authpole.local/ns/acme",
-    "requested_scopes": ["read:transactions", "write:payments"]
-  }'
-
-# 2. Receiving service fetches the SPIFFE trust bundle to verify SVIDs offline
-curl -s "https://authpole.example.com/.well-known/spiffe/bundle?organization=acme" | jq .`
-  };
-
+  // Integration Code Workbench (panels are pre-rendered in HTML for crawlability)
   let activeSnippet = 'go-embed';
   const workbenchCode = document.getElementById('workbenchCode');
   const copyCodeBtn = document.getElementById('copyCodeBtn');
+  const codePanels = document.querySelectorAll('.workbench-code[data-code-panel]');
 
   function renderCodeSnippet() {
-    if (workbenchCode) {
-      workbenchCode.textContent = snippets[activeSnippet] || '';
+    if (codePanels.length > 0) {
+      codePanels.forEach((panel) => {
+        panel.hidden = panel.dataset.codePanel !== activeSnippet;
+      });
+    } else if (workbenchCode) {
+      workbenchCode.hidden = false;
     }
   }
 
@@ -350,7 +280,9 @@ curl -s "https://authpole.example.com/.well-known/spiffe/bundle?organization=acm
 
   if (copyCodeBtn) {
     copyCodeBtn.addEventListener('click', async () => {
-      await copyText(snippets[activeSnippet] || '', copyCodeBtn, 'Copy snippet', 'Copied');
+      const activePanel = document.querySelector(`.workbench-code[data-code-panel="${activeSnippet}"]`) || workbenchCode;
+      const text = activePanel ? activePanel.textContent : '';
+      await copyText(text, copyCodeBtn, 'Copy snippet', 'Copied');
     });
   }
 

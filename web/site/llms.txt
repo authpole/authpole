@@ -1,0 +1,27 @@
+# Auth Pole
+
+> Auth Pole is a zero-database, multi-tenant OIDC federation broker and mTLS-proven SPIFFE JWT-SVID issuer written in Go. Embed it directly in a Go HTTP service (`github.com/authpole/authpole`) or deploy it as a stateless binary / AWS Lambda backed by Amazon S3 Compare-And-Swap (CAS) persistence.
+
+Auth Pole never stores passwords or replicates a shadow user directory. It verifies upstream user profiles over TLS (Google, GitHub, Microsoft Entra, Okta, or any OIDC/OAuth2 provider), refuses unverified emails, maps claims declaratively, and mints tenant-scoped RS256 JWTs for humans alongside 15-minute SPIFFE JWT-SVIDs for machine workloads.
+
+## Documentation
+
+- [Overview & Product Site](https://authpole.com/): Core architecture, interactive protocol flows, and quickstart.
+- [Documentation Hub](https://authpole.com/docs/): 60-second quickstart, protocol endpoints, CLI flags, environment variables, and S3 CAS concurrency.
+- [Embedded Go SDK](https://authpole.com/docs/go-sdk.html): Embedding `github.com/authpole/authpole` via `authpole.New`, `TenantFromHost`, `IssuerFromHostPattern`, and `VerifyAccessToken`.
+- [OIDC & Claim Mapping](https://authpole.com/docs/oidc-federation.html): Upstream IdP presets, `ClaimMapping`, `AccessPolicy`, `TokenProfile`, and `token_use` separation.
+- [SPIFFE M2M Identity](https://authpole.com/docs/spiffe.html): Mutual TLS proof-of-possession, 15-minute JWT-SVID issuance, and `/.well-known/spiffe/bundle` offline verification.
+- [Comparison Matrix](https://authpole.com/compare/): Technical comparison against Keycloak, Auth0/Okta, SPIRE, and DIY OAuth2.
+
+## Machine-Readable Specifications
+
+- [Full Technical Reference for AI Agents](https://authpole.com/llms-full.txt): Complete Go SDK signatures, JSON schemas, API endpoints, and security invariants in one Markdown document.
+- [OpenAPI 3.1 Specification](https://authpole.com/openapi.json): Complete REST, OIDC, SPIFFE, and Admin Control Plane HTTP contract.
+- [Agent Discovery Metadata](https://authpole.com/.well-known/agent.json): Machine-readable summary of Auth Pole capabilities, protocols, and endpoints.
+
+## Source & Control Plane
+
+- [GitHub Repository](https://github.com/authpole/authpole): Go module source, Terraform AWS deployment, Docker Compose, and web UIs.
+- [Go Package Reference](https://pkg.go.dev/github.com/authpole/authpole): Go module documentation.
+- [Admin Console](https://console.authpole.com): Static web control plane for managing organizations, applications, upstream IdPs, keys, and SPIFFE workloads.
+- [Live API Endpoint](https://access.authpole.com/.well-known/openid-configuration): Production OIDC discovery endpoint.

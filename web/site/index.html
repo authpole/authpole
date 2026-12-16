@@ -4,7 +4,177 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Auth Pole — Zero-Database OIDC Federation &amp; SPIFFE Workload Identity</title>
-  <meta name="description" content="Auth Pole is a multi-tenant Go OIDC broker and SPIFFE SVID issuer. Federate upstream identity providers and authenticate machine workloads with zero user database.">
+  <meta name="description" content="Auth Pole is an open-source Go multi-tenant OIDC broker and SPIFFE JWT-SVID issuer. Federate upstream IdPs and authenticate workloads with zero user database.">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow">
+  <meta name="author" content="Auth Pole">
+  <meta name="theme-color" content="#0f5257">
+
+  <!-- Canonical & Localization -->
+  <link rel="canonical" href="https://authpole.com/">
+  <link rel="alternate" hreflang="en" href="https://authpole.com/">
+  <link rel="alternate" hreflang="x-default" href="https://authpole.com/">
+
+  <!-- AI Agent & Machine-Readable Discovery -->
+  <link rel="alternate" type="text/markdown" href="https://authpole.com/llms.txt" title="Auth Pole LLM Summary (llms.txt)">
+  <link rel="alternate" type="text/markdown" href="https://authpole.com/llms-full.txt" title="Auth Pole Complete Technical Documentation for AI Agents">
+  <link rel="service-desc" type="application/vnd.oai.openapi+json" href="https://authpole.com/openapi.json" title="Auth Pole OpenAPI 3.1 Specification">
+
+  <!-- Icons & Manifest -->
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+
+  <!-- Open Graph / Social -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Auth Pole">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="https://authpole.com/">
+  <meta property="og:title" content="Auth Pole — Zero-Database OIDC Federation &amp; SPIFFE Workload Identity">
+  <meta property="og:description" content="Multi-tenant Go OIDC broker and SPIFFE JWT-SVID issuer. Federate upstream identity providers and authenticate machine workloads with zero user database.">
+  <meta property="og:image" content="https://authpole.com/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Auth Pole — Federation and workload identity without a user database">
+
+  <!-- Twitter / X -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Auth Pole — Zero-Database OIDC Federation &amp; SPIFFE Workload Identity">
+  <meta name="twitter:description" content="Multi-tenant Go OIDC broker and SPIFFE JWT-SVID issuer. Embed in Go or run stateless on S3 Compare-And-Swap.">
+  <meta name="twitter:image" content="https://authpole.com/og-image.png">
+  <meta name="twitter:image:alt" content="Auth Pole — Multi-tenant OIDC broker and SPIFFE issuer in Go">
+
+  <!-- Structured Data (JSON-LD) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://authpole.com/#organization",
+        "name": "Auth Pole",
+        "url": "https://authpole.com/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://authpole.com/icon-512.png",
+          "width": 512,
+          "height": 512
+        },
+        "sameAs": [
+          "https://github.com/authpole/authpole",
+          "https://pkg.go.dev/github.com/authpole/authpole"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://authpole.com/#website",
+        "url": "https://authpole.com/",
+        "name": "Auth Pole",
+        "description": "Zero-database OIDC federation and SPIFFE workload identity in Go.",
+        "publisher": {
+          "@id": "https://authpole.com/#organization"
+        },
+        "inLanguage": "en-US"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://authpole.com/#software",
+        "name": "Auth Pole",
+        "url": "https://authpole.com/",
+        "applicationCategory": "DeveloperApplication",
+        "applicationSubCategory": "Identity and Access Management, OIDC Broker, SPIFFE Issuer",
+        "operatingSystem": "Linux, macOS, Docker, AWS Lambda",
+        "softwareRequirements": "Go 1.26+ or standalone static binary",
+        "description": "Auth Pole is a multi-tenant Go OIDC federation broker and mTLS-proven SPIFFE JWT-SVID issuer with zero user database and S3 Compare-And-Swap persistence.",
+        "featureList": [
+          "Zero-database upstream OIDC and OAuth2 federation",
+          "Declarative nested JSON claim mapping and email_verified enforcement",
+          "Host-pinned multi-tenancy with per-tenant OIDC discovery and JWKS",
+          "mTLS proof-of-possession SPIFFE JWT-SVID issuance without SPIRE",
+          "Embeddable Go library via authpole.New and TenantFromHost",
+          "Stateless AWS Lambda and S3 Compare-And-Swap (CAS) persistence",
+          "Sub-millisecond sharded in-memory JWKS key cache"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "publisher": {
+          "@id": "https://authpole.com/#organization"
+        }
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "@id": "https://authpole.com/#source",
+        "name": "github.com/authpole/authpole",
+        "codeRepository": "https://github.com/authpole/authpole",
+        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "programmingLanguage": "Go",
+        "runtimePlatform": "Go, Linux, Docker, AWS Lambda",
+        "targetProduct": {
+          "@id": "https://authpole.com/#software"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://authpole.com/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does Auth Pole work without a user database?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Auth Pole acts as a stateless OIDC and OAuth2 federation broker. When a user authenticates with an upstream identity provider such as Google, GitHub, Microsoft Entra, or Okta, Auth Pole fetches the user profile over TLS using the upstream access token, enforces verified email checks, maps claims into a normalized schema via ClaimMapping, and mints a tenant-scoped RS256 JWT without storing passwords or maintaining a shadow user directory."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I embed Auth Pole inside an existing Go service?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Import github.com/authpole/authpole, construct a provider with authpole.New(authpole.Config{Storage: hostStorage, IssuerResolver: authpole.IssuerFromHostPattern(\"https://%s.example.com\"), TenantResolver: authpole.TenantFromHost(\"example.com\", \"app\", \"admin\"), RequireTenant: true}), and mount provider.Handler() on your HTTP router. Call provider.VerifyAccessToken(ctx, orgID, audience, bearerToken) to validate tokens in-process."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Auth Pole issue SPIFFE JWT-SVIDs without SPIRE?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Workloads authenticate to POST /api/v1/spiffe/svid using real mutual TLS (either direct r.TLS.PeerCertificates or a verified terminating proxy configured via AUTHPOLE_TRUST_PROXY_CLIENT_CERT and AUTHPOLE_TRUSTED_PROXIES). Auth Pole verifies the certificate SHA-256 fingerprint and SPIFFE URI SAN, intersects requested audiences and scopes, and issues a 15-minute RS256 JWT-SVID verifiable offline via /.well-known/spiffe/bundle."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does S3 Compare-And-Swap (CAS) persistence replace a SQL database?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Auth Pole stores organizations, applications, identity providers, signing keys, SPIFFE workloads, and short-lived OAuth artifacts in Amazon S3 (or local filesystem / MinIO) via JayDB using conditional ETags (If-Match and If-None-Match). Concurrent admin mutations pass X-Expected-Version and fail safely with HTTP 409 Conflict instead of overwriting state."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Auth Pole compare to Keycloak, Auth0, or SPIRE?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Unlike Keycloak, Auth Pole requires no JVM or PostgreSQL/MySQL cluster and can be embedded directly into a Go binary. Unlike per-MAU SaaS providers like Auth0 or Okta, Auth Pole has zero per-user fees and stores no user PII. For machine workloads, Auth Pole provides mTLS-proven SPIFFE JWT-SVIDs and trust bundles without deploying separate SPIRE server and agent daemons."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What machine-readable endpoints and agent specs does Auth Pole expose?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Auth Pole servers expose /.well-known/openid-configuration, /.well-known/oauth-authorization-server (RFC 8414), /.well-known/jwks.json, /.well-known/spiffe/bundle, and per-tenant routes under /organizations/{org}/. Documentation and API specs for AI agents are published at https://authpole.com/llms.txt, https://authpole.com/llms-full.txt, and https://authpole.com/openapi.json."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -27,8 +197,10 @@
       <nav class="nav-links" aria-label="Primary Navigation">
         <a href="#why">Why Auth Pole</a>
         <a href="#architecture">Architecture</a>
-        <a href="#integrate">Integrate</a>
-        <a href="#compare">Compare</a>
+        <a href="#integrate">Quickstart</a>
+        <a href="/docs/">Docs</a>
+        <a href="/compare/">Compare</a>
+        <a href="#faq">FAQ</a>
       </nav>
 
       <div class="nav-actions">
@@ -64,8 +236,8 @@
                 Launch Admin Console
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
               </a>
-              <a href="#integrate" class="btn btn-secondary btn-lg">
-                60-Second Quickstart
+              <a href="/docs/" class="btn btn-secondary btn-lg">
+                Read Documentation
               </a>
             </div>
             <div class="install-bar">
@@ -74,7 +246,7 @@
             </div>
           </div>
 
-          <!-- Interactive Protocol & Trust Plane Inspector -->
+          <!-- Interactive Protocol & Trust Plane Inspector (Pre-rendered for non-JS crawlers & zero CLS) -->
           <div class="protocol-card" aria-label="Interactive Trust Plane Explorer">
             <div class="protocol-header">
               <div class="protocol-tabs" role="tablist">
@@ -85,16 +257,34 @@
             </div>
             <div class="protocol-body">
               <div class="flow-steps" id="flowStepsContainer">
-                <!-- Populated by site.js -->
+                <button type="button" class="flow-step active" data-step="0">
+                  <span class="flow-step-num">01 · Authorize</span>
+                  <span class="flow-step-title">SPA starts PKCE login</span>
+                </button>
+                <button type="button" class="flow-step" data-step="1">
+                  <span class="flow-step-num">02 · Federate</span>
+                  <span class="flow-step-title">Upstream claims mapped</span>
+                </button>
+                <button type="button" class="flow-step" data-step="2">
+                  <span class="flow-step-num">03 · Mint JWT</span>
+                  <span class="flow-step-title">Tenant RS256 token</span>
+                </button>
               </div>
               <div class="flow-artifact-label">
-                <span id="flowArtifactTitle">Normalized RS256 Access Token</span>
-                <span class="flow-endpoint" id="flowArtifactEndpoint">POST /oauth/v2/token</span>
+                <span id="flowArtifactTitle">Tenant-Scoped Authorization Redirect</span>
+                <span class="flow-endpoint" id="flowArtifactEndpoint">GET /organizations/acme/oauth/v2/authorize</span>
               </div>
-              <pre class="flow-code" id="flowArtifactCode"></pre>
+              <pre class="flow-code" id="flowArtifactCode">GET /organizations/acme/oauth/v2/authorize?
+  client_id=web_portal
+  &amp;redirect_uri=https://app.acme.com/callback
+  &amp;response_type=code
+  &amp;scope=openid+profile+email
+  &amp;code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM
+  &amp;code_challenge_method=S256
+  &amp;idp_hint=google</pre>
               <div class="flow-footnote">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                <span id="flowFootnoteText"></span>
+                <span id="flowFootnoteText">Public SPA clients enforce S256 PKCE automatically. Redirect URIs require exact registration.</span>
               </div>
             </div>
           </div>
@@ -170,7 +360,7 @@
           <p class="section-kicker">Security-First Architecture</p>
           <h2>Every security invariant enforced in code, not documentation.</h2>
           <p>
-            Built around strict tenant boundaries, deterministic key rotation, and fail-closed verification defaults.
+            Built around strict tenant boundaries, deterministic key rotation, and fail-closed verification defaults. Explore the full <a href="/docs/">documentation hub</a> for protocol specifications.
           </p>
         </div>
 
@@ -180,7 +370,7 @@
             <div class="arch-copy">
               <h3>Declarative upstream federation for any OIDC or OAuth2 provider.</h3>
               <p>
-                Built-in presets cover Google, GitHub, Microsoft, Facebook, and Instagram out of the box. Connecting Okta, Auth0, or an internal IdP requires zero code changes — declare the endpoints and map nested JSON claims directly in configuration.
+                Built-in presets cover Google, GitHub, Microsoft, Facebook, and Instagram out of the box. Connecting Okta, Auth0, or an internal IdP requires zero code changes — declare the endpoints and map nested JSON claims directly in configuration. <a href="/docs/oidc-federation.html">Read the OIDC Federation guide &rarr;</a>
               </p>
               <ul class="check-list">
                 <li>
@@ -225,7 +415,7 @@
             <div class="arch-copy">
               <h3>Host-pinned multi-tenancy with strict token &amp; CORS isolation.</h3>
               <p>
-                Each tenant gets its own OIDC issuer, discovery document, signing keys, and JWKS endpoint. When embedded with <code>TenantFromHost</code>, Auth Pole strips caller-supplied query parameters and binds tenancy strictly to the routed hostname.
+                Each tenant gets its own OIDC issuer, discovery document, signing keys, and JWKS endpoint. When embedded with <code>TenantFromHost</code>, Auth Pole strips caller-supplied query parameters and binds tenancy strictly to the routed hostname. <a href="/docs/go-sdk.html">Read the Go SDK guide &rarr;</a>
               </p>
               <ul class="check-list">
                 <li>
@@ -264,7 +454,7 @@
             <div class="arch-copy">
               <h3>mTLS-backed SPIFFE workloads without running SPIRE.</h3>
               <p>
-                A raw certificate is public data — Auth Pole never trusts a PEM pasted into a header or request body. Workloads authenticate through real mutual TLS (or a verified terminating proxy) and receive short-lived 15-minute JWT-SVIDs bounded to registered audiences and scopes.
+                A raw certificate is public data — Auth Pole never trusts a PEM pasted into a header or request body. Workloads authenticate through real mutual TLS (or a verified terminating proxy) and receive short-lived 15-minute JWT-SVIDs bounded to registered audiences and scopes. <a href="/docs/spiffe.html">Read the SPIFFE M2M guide &rarr;</a>
               </p>
               <ul class="check-list">
                 <li>
@@ -321,7 +511,92 @@
             </div>
             <button type="button" class="workbench-copy" id="copyCodeBtn">Copy snippet</button>
           </div>
-          <pre class="workbench-code" id="workbenchCode"></pre>
+          <pre class="workbench-code" id="workbenchCode" role="tabpanel" data-code-panel="go-embed">package main
+
+import (
+    "net/http"
+
+    "github.com/authpole/authpole"
+    "github.com/authpole/authpole/pkg/storage"
+)
+
+func main() {
+    store, _ := storage.NewFSStorage("./data")
+
+    provider, err := authpole.New(authpole.Config{
+        Storage:        store,
+        IssuerResolver: authpole.IssuerFromHostPattern("https://%s.example.com"),
+        TenantResolver: authpole.TenantFromHost("example.com", "app", "admin", "www"),
+        RequireTenant:  true,
+    })
+    if err != nil {
+        panic(err)
+    }
+
+    mux := http.NewServeMux()
+    mux.Handle("/", provider.Handler())
+
+    // Inside any protected handler:
+    // claims, err := provider.VerifyAccessToken(r.Context(), orgID, "my-api", bearerToken)
+    http.ListenAndServe(":8080", mux)
+}</pre>
+          <pre class="workbench-code" role="tabpanel" data-code-panel="standalone" hidden># 1. Build and start Auth Pole with local storage (or pass -s3-bucket for AWS S3 CAS)
+go build -o bin/authpole ./cmd/server
+./bin/authpole -port=8080 -data-dir=./data
+
+# 2. Verify live discovery and JWKS endpoints
+curl -s http://localhost:8080/.well-known/openid-configuration | jq .
+curl -s "http://localhost:8080/.well-known/jwks.json?organization=default" | jq .
+
+# 3. Launch the static Admin Console
+npx serve web/admin -p 3000</pre>
+          <pre class="workbench-code" role="tabpanel" data-code-panel="verify-node" hidden>// Offline RS256 verification using tenant JWKS (Node.js / Web Crypto / jose)
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+const issuer = 'https://acme.example.com';
+const jwks = createRemoteJWKSet(
+  new URL(`${issuer}/organizations/acme/.well-known/jwks.json`)
+);
+
+export async function verifyAccessToken(bearerToken) {
+  const { payload } = await jwtVerify(bearerToken, jwks, {
+    issuer,
+    audience: 'billing-api',
+  });
+
+  if (payload.token_use !== 'access') {
+    throw new Error('Rejected non-access token');
+  }
+
+  return payload; // { sub, upstream_subject, email, organization_id, scope }
+}</pre>
+          <pre class="workbench-code" role="tabpanel" data-code-panel="spiffe-curl" hidden># 1. Workload presents its mTLS client certificate + private key to mint a 15-min SVID
+curl --cert workload.pem --key workload.key \
+  -X POST https://authpole.example.com/api/v1/spiffe/svid \
+  -H "X-Organization-ID: acme" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "workload_id": "payment_service",
+    "audience": "spiffe://authpole.local/ns/acme",
+    "requested_scopes": ["read:transactions", "write:payments"]
+  }'
+
+# 2. Receiving service fetches the SPIFFE trust bundle to verify SVIDs offline
+curl -s "https://authpole.example.com/.well-known/spiffe/bundle?organization=acme" | jq .</pre>
+        </div>
+
+        <div class="agent-strip" aria-label="Agent and Machine-Readable Specifications">
+          <div class="agent-strip-copy">
+            <strong>Built for AI agents &amp; automated integrations</strong>
+            <span>Parse Auth Pole's docs, OpenAPI schema, and Go SDK contracts directly without scraping HTML.</span>
+          </div>
+          <div class="agent-strip-links">
+            <a class="agent-pill" href="/llms.txt">llms.txt</a>
+            <a class="agent-pill" href="/llms-full.txt">llms-full.txt</a>
+            <a class="agent-pill" href="/openapi.json">openapi.json</a>
+            <a class="agent-pill" href="/.well-known/agent.json">agent.json</a>
+            <a class="agent-pill" href="/docs/">docs/</a>
+          </div>
         </div>
       </div>
     </section>
@@ -333,7 +608,7 @@
           <p class="section-kicker">Positioning</p>
           <h2>Built for teams that outgrew DIY OAuth, without buying a bloated IDP.</h2>
           <p>
-            Compare Auth Pole's zero-database trust plane against traditional self-hosted and per-MAU identity platforms.
+            Compare Auth Pole's zero-database trust plane against traditional self-hosted and per-MAU identity platforms. <a href="/compare/">See the full comparison &rarr;</a>
           </p>
         </div>
 
@@ -416,7 +691,7 @@
           <article class="deploy-card">
             <span class="deploy-tag">Mode 02 · Edge Server</span>
             <h3>Standalone Go Binary + S3</h3>
-            <p>Run stateless instances behind your load balancer with JayDB S3 CAS persistence, Terraform AWS templates, or Docker Compose.</p>
+            <p>Run stateless instances behind your load balancer with JayDB S3 CAS persistence, AWS Lambda + API Gateway, or Docker Compose.</p>
             <div class="deploy-cmd">./authpole -port=8080 -s3-bucket=my-bucket</div>
           </article>
 
@@ -425,6 +700,60 @@
             <h3>Decoupled Static Console</h3>
             <p>Host the lightweight admin console on S3/CloudFront or Nginx to manage orgs, apps, upstream IdPs, RSA keys, RBAC, and SPIFFE workloads.</p>
             <div class="deploy-cmd">npx serve web/admin -p 3000</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Frequently Asked Questions -->
+    <section class="section section-surface" id="faq">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">Frequently Asked Questions</p>
+          <h2>Technical answers for architects &amp; engineering teams.</h2>
+        </div>
+
+        <div class="faq-grid">
+          <article class="faq-item">
+            <h3>How does Auth Pole work without a user database?</h3>
+            <p>
+              Auth Pole acts as a stateless OIDC and OAuth2 federation broker. When a user signs in via Google, GitHub, Microsoft Entra, or Okta, Auth Pole fetches the profile over TLS using the upstream access token, blocks unverified emails, maps claims via <a href="/docs/oidc-federation.html"><code>ClaimMapping</code></a>, and issues tenant-scoped RS256 JWTs without storing passwords or user PII.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>How do I embed Auth Pole inside an existing Go service?</h3>
+            <p>
+              Import <code>github.com/authpole/authpole</code>, configure <code>authpole.New</code> with your storage backend, <code>IssuerFromHostPattern</code>, and <code>TenantFromHost</code>, then mount <code>provider.Handler()</code> on your HTTP router. Call <code>provider.VerifyAccessToken</code> to validate tokens in-process. <a href="/docs/go-sdk.html">View the Go SDK docs</a>.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>How does Auth Pole issue SPIFFE JWT-SVIDs without SPIRE?</h3>
+            <p>
+              Workloads authenticate to <code>POST /api/v1/spiffe/svid</code> over real mutual TLS (or a verified terminating proxy via <code>AUTHPOLE_TRUST_PROXY_CLIENT_CERT</code>). Auth Pole checks the SHA-256 certificate fingerprint and SPIFFE URI SAN, then mints a 15-minute JWT-SVID verifiable offline via <code>/.well-known/spiffe/bundle</code>. <a href="/docs/spiffe.html">Read the SPIFFE guide</a>.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>How does S3 Compare-And-Swap (CAS) persistence replace SQL?</h3>
+            <p>
+              Auth Pole persists tenant configuration, signing keys, SPIFFE workloads, and single-use OAuth codes in Amazon S3 (or MinIO / local disk) using JayDB conditional ETags (<code>If-Match</code> / <code>If-None-Match</code>). Admin updates carry <code>X-Expected-Version</code> and return <code>409 Conflict</code> on concurrent writes.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>How does Auth Pole compare to Keycloak, Auth0, or SPIRE?</h3>
+            <p>
+              Unlike Keycloak, Auth Pole needs no JVM or Postgres/MySQL cluster. Unlike per-MAU SaaS providers (Auth0, Okta), Auth Pole charges zero per-user fees and keeps user PII out of your auth layer. Unlike SPIRE, machine SVIDs require no node agent daemon. <a href="/compare/">Read the full comparison</a>.
+            </p>
+          </article>
+
+          <article class="faq-item">
+            <h3>What machine-readable endpoints and agent specs are exposed?</h3>
+            <p>
+              Auth Pole servers expose <code>/.well-known/openid-configuration</code>, <code>/.well-known/oauth-authorization-server</code> (RFC 8414), <code>/.well-known/jwks.json</code>, and <code>/.well-known/spiffe/bundle</code>. AI agents can read <a href="/llms.txt">llms.txt</a>, <a href="/llms-full.txt">llms-full.txt</a>, and <a href="/openapi.json">openapi.json</a>.
+            </p>
           </article>
         </div>
       </div>
@@ -455,9 +784,12 @@
     <div class="container footer-inner">
       <div>Auth Pole &mdash; Zero-database OIDC federation &amp; SPIFFE M2M identity.</div>
       <div class="footer-links">
-        <a href="#why">Why Auth Pole</a>
-        <a href="#architecture">Architecture</a>
-        <a href="#integrate">Quickstart</a>
+        <a href="/docs/">Documentation</a>
+        <a href="/docs/go-sdk.html">Go SDK</a>
+        <a href="/docs/spiffe.html">SPIFFE SVIDs</a>
+        <a href="/compare/">Compare</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="/openapi.json">OpenAPI</a>
         <a href="https://console.authpole.com" class="js-console-link">Admin Console</a>
         <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>

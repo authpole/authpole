@@ -1,0 +1,11 @@
+# Auth Pole
+
+> Zero-database, multi-tenant OIDC federation broker and mTLS-proven SPIFFE JWT-SVID issuer in Go (`github.com/authpole/authpole`).
+
+- Website & Docs: https://authpole.com/
+- Full LLM Reference: https://authpole.com/llms-full.txt
+- OpenAPI 3.1 Spec: https://authpole.com/openapi.json
+- Admin Console: https://console.authpole.com
+- Agent Guide: [AGENTS.md](AGENTS.md)
+- Quickstart & Architecture: [README.md](README.md)
+- Go Embedding API: [authpole.go](authpole.go)

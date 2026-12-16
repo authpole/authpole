@@ -71,6 +71,73 @@ for (const pair of htmlPairs) {
   }
 }
 
+// 2.5 SEO & AI Agent Discoverability Verification
+console.log('\n2️⃣.5️⃣ Verifying SEO & AI Agent Discoverability Assets...');
+const siteRoot = path.join(__dirname, '../web/site');
+const adminRoot = path.join(__dirname, '../web/admin');
+const requiredSiteFiles = [
+  'robots.txt',
+  'sitemap.xml',
+  'llms.txt',
+  'llms-full.txt',
+  'openapi.json',
+  'site.webmanifest',
+  'favicon.svg',
+  'favicon-32x32.png',
+  'apple-touch-icon.png',
+  'og-image.png',
+  '.well-known/agent.json',
+  '.well-known/security.txt',
+  'index.html',
+  'docs/index.html',
+  'docs/go-sdk.html',
+  'docs/oidc-federation.html',
+  'docs/spiffe.html',
+  'compare/index.html'
+];
+
+for (const rel of requiredSiteFiles) {
+  const full = path.join(siteRoot, rel);
+  if (!fs.existsSync(full)) {
+    console.error(`   ❌ Missing product site asset: web/site/${rel}`);
+    process.exit(1);
+  }
+}
+for (const jsonRel of ['openapi.json', 'site.webmanifest', '.well-known/agent.json']) {
+  JSON.parse(fs.readFileSync(path.join(siteRoot, jsonRel), 'utf8'));
+}
+if (!fs.existsSync(path.join(adminRoot, 'robots.txt'))) {
+  console.error('   ❌ Missing web/admin/robots.txt');
+  process.exit(1);
+}
+
+const htmlPages = [
+  'index.html',
+  'docs/index.html',
+  'docs/go-sdk.html',
+  'docs/oidc-federation.html',
+  'docs/spiffe.html',
+  'compare/index.html'
+];
+for (const rel of htmlPages) {
+  const html = fs.readFileSync(path.join(siteRoot, rel), 'utf8');
+  if (!/<link rel="canonical" href="https:\/\/authpole\.com\//.test(html)) {
+    console.error(`   ❌ Missing canonical link in web/site/${rel}`);
+    process.exit(1);
+  }
+  if (!/<meta name="description" content="[^"]{30,}"/.test(html)) {
+    console.error(`   ❌ Missing or too-short meta description in web/site/${rel}`);
+    process.exit(1);
+  }
+  const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  if (!ldMatch) {
+    console.error(`   ❌ Missing JSON-LD structured data in web/site/${rel}`);
+    process.exit(1);
+  }
+  JSON.parse(ldMatch[1]);
+}
+console.log(`   ✅ Verified ${requiredSiteFiles.length} site/agent assets and ${htmlPages.length} canonical + JSON-LD HTML pages`);
+
 // 3. E2E Local Server & CORS Verification
 console.log('\n3️⃣ Checking Local Authpole Server & CORS Verification...');
 const binPath = path.join(__dirname, '../bin/authpole');
@@ -95,7 +162,7 @@ let bindDenied = false;
 
 serverProc.stdout.on('data', data => {
   const msg = data.toString();
-  if (msg.includes('Authpole Mediator IDP Server running')) {
+  if (msg.includes('Authpole Mediator IDP Server running') || msg.includes('Auth Pole Mediator IDP Server running')) {
     serverStarted = true;
   }
 });
@@ -142,6 +209,7 @@ async function runServerChecks() {
   const endpoints = [
     { path: '/healthz', expectCors: true },
     { path: '/.well-known/openid-configuration', expectCors: true },
+    { path: '/.well-known/oauth-authorization-server', expectCors: true },
     { path: '/.well-known/jwks.json', expectCors: true },
     { path: '/api/v1/organizations', expectCors: true }
   ];

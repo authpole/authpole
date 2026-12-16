@@ -1,0 +1,42 @@
+# Auth Pole Robots Policy — Search Engines & AI Agents Welcome
+User-agent: *
+Allow: /
+
+# Search & AI Discovery Agents
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Anthropic-AI
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: DuckAssistBot
+Allow: /
+
+Sitemap: https://authpole.com/sitemap.xml
+# AI Agent Index: https://authpole.com/llms.txt
+# Full Agent Docs: https://authpole.com/llms-full.txt
+# OpenAPI Spec: https://authpole.com/openapi.json

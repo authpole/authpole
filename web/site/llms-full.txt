@@ -1,0 +1,172 @@
+# Auth Pole — Complete Technical Reference for AI Agents
+
+> Multi-tenant OIDC federation broker and mTLS-proven SPIFFE JWT-SVID issuer in Go with zero user database and S3 Compare-And-Swap (CAS) persistence.
+
+Website: https://authpole.com/
+Docs: https://authpole.com/docs/
+OpenAPI 3.1: https://authpole.com/openapi.json
+GitHub: https://github.com/authpole/authpole
+Go Module: `github.com/authpole/authpole` (Go 1.26+)
+License: Apache-2.0
+Production API Base: `https://access.authpole.com`
+Admin Console: `https://console.authpole.com`
+
+---
+
+## 1. Core Security & Architectural Invariants
+
+1. **Zero User Database**: Auth Pole stores no passwords and no shadow user tables. Upstream user profiles are fetched over TLS using the upstream `access_token` (never trusting unverified upstream ID tokens).
+2. **Verified Email Enforcement**: If an upstream provider reports `email_verified: false` via `ClaimMapping.EmailVerified`, login is rejected before minting tokens.
+3. **Token Use Separation (`token_use`)**: Every issued JWT carries `token_use` (`"access"`, `"id"`, or `"refresh"`). Access verifiers demand `token_use == "access"` so ID tokens cannot be replayed as API bearer grants.
+4. **S256 PKCE Enforcement**: Public clients (`Application.Public == true` or empty `ClientSecret`) enforce `S256` PKCE. Redirect URIs require exact registration (`Application.HasRedirectURI`).
+5. **Strict Per-Application CORS**: `/.well-known/*` endpoints are wildcard-open (`*`); `/oauth/v2/token` reflects CORS only for origins listed in `Application.AllowedOrigins` with `Vary: Origin`.
+6. **Host-Pinned Multi-Tenancy**: Embedded deployments using `TenantFromHost` strip caller-supplied `?organization=`, `?tenant=`, `X-Organization-ID`, and `X-Tenant-ID` and bind tenancy strictly to the routed hostname.
+7. **mTLS Proof-of-Possession for SPIFFE**: Raw PEM certificates in request bodies or untrusted headers are rejected. `POST /api/v1/spiffe/svid` requires `r.TLS.PeerCertificates` or a verified proxy (`AUTHPOLE_TRUST_PROXY_CLIENT_CERT=true` + `AUTHPOLE_TRUSTED_PROXIES`).
+8. **Optimistic Locking via S3 CAS**: Storage records carry an ETag `version`. Admin API mutations pass `X-Expected-Version` and fail closed with `409 Conflict` (`cas_conflict`) on concurrent writes.
+
+---
+
+## 2. Embedding Auth Pole in Go (`github.com/authpole/authpole`)
+
+### Install
+```bash
+go get github.com/authpole/authpole
+```
+
+### Package API (`package authpole`)
+```go
+type TenantResolver func(r *http.Request) string
+
+type Config struct {
+    Storage        storage.Storage   // Required
+    Cache          *cache.MemoryCache // Optional
+    IssuerResolver idp.IssuerFunc    // Strongly recommended
+    TenantResolver TenantResolver    // Defaults to TenantFromQuery
+    RequireTenant  bool              // Return 404 unknown_tenant when hostname is not a tenant
+}
+
+func New(cfg Config) (*Provider, error)
+func (p *Provider) Handler() http.Handler
+func (p *Provider) Validator() *auth.TokenValidator
+func (p *Provider) Engine() *idp.IDPEngine
+func (p *Provider) IssuerFor(orgID string) string
+func (p *Provider) TenantFor(r *http.Request) string
+func (p *Provider) VerifyAccessToken(ctx context.Context, orgID, audience, token string) (*models.AuthClaims, error)
+func (p *Provider) IssueSVID(ctx context.Context, req idp.SVIDRequest) (*idp.SVIDResponse, error)
+
+func TenantFromQuery(r *http.Request) string
+func TenantFromHost(baseDomain string, reserved ...string) TenantResolver
+func IssuerFromHostPattern(pattern string) idp.IssuerFunc
+```
+
+### Example
+```go
+store, err := storage.NewFSStorage("./data")
+if err != nil {
+    return err
+}
+provider, err := authpole.New(authpole.Config{
+    Storage:        store,
+    IssuerResolver: authpole.IssuerFromHostPattern("https://%s.example.com"),
+    TenantResolver: authpole.TenantFromHost("example.com", "app", "admin", "www"),
+    RequireTenant:  true,
+})
+if err != nil {
+    return err
+}
+mux.Handle("/", provider.Handler())
+
+// Verify bearer access token in-process:
+claims, err := provider.VerifyAccessToken(r.Context(), orgID, "billing-api", bearerToken)
+```
+
+---
+
+## 3. HTTP Protocol & API Endpoints
+
+### Discovery & JWKS
+- `GET /.well-known/openid-configuration` (OIDC Discovery)
+- `GET /.well-known/oauth-authorization-server` (RFC 8414 Authorization Server Metadata)
+- `GET /.well-known/jwks.json` (RS256 Public JWKS)
+- `GET /.well-known/spiffe/bundle` (SPIFFE Trust Bundle JWKS)
+- Per-tenant scoped paths: `/organizations/{org_id}/.well-known/...` and `/tenants/{org_id}/.well-known/...`
+
+### OAuth 2.0 / OIDC Flow
+- `GET /oauth/v2/authorize` (and `/organizations/{org_id}/oauth/v2/authorize`)
+  - Query params: `client_id`, `redirect_uri`, `response_type=code`, `scope`, `state`, `code_challenge`, `code_challenge_method=S256`, `nonce`, `idp` or `idp_hint`
+- `POST /oauth/v2/token` (and `/organizations/{org_id}/oauth/v2/token`)
+  - Form params: `grant_type` (`authorization_code` or `refresh_token`), `code`, `redirect_uri`, `client_id`, `client_secret` (or HTTP Basic Auth), `code_verifier`, `refresh_token`
+- `GET /oauth/v2/callback` (Upstream IdP callback)
+- `GET|POST /oauth/v2/mock_login` (Developer testing mock IdP)
+
+### SPIFFE M2M Issuance
+- `POST /api/v1/spiffe/svid` (alias `POST /spiffe/v1/svid`)
+  - Requires mTLS client cert matching workload `cert_fingerprint` and `spiffe_id` URI SAN
+  - Headers: `X-Organization-ID` (or `X-Tenant-ID`)
+  - Body: `{"workload_id": "...", "audience": "...", "requested_scopes": ["..."]}`
+  - Returns 15-minute JWT-SVID (`expires_in: 900`)
+
+### Access Path Token Validation
+- `GET /api/v1/auth/validate`
+  - Required headers: `Authorization: Bearer <token>`, `X-Expected-Audience: <audience>`
+  - Optional headers: `X-Organization-ID` (default `"default"`), `X-App-ID`, `X-Required-Scopes` (space or comma separated)
+  - Returns `200 OK` `{"valid": true, "claims": {...}}` or `401`/`403`/`503`
+
+### Admin Control Plane (CAS-Versioned)
+- Headers: `Authorization: Bearer <token>` (or `X-Admin-Token`), `X-Organization-ID`, `X-Expected-Version` on mutations
+- `GET /api/v1/user/organizations`
+- `GET|POST /api/v1/organizations`, `GET|PUT|DELETE /api/v1/organizations/{id}` (aliases `/api/v1/tenants`)
+- `GET|POST /api/v1/apps`, `GET|PUT|DELETE /api/v1/apps/{id}`
+- `GET|POST /api/v1/idps`, `GET|PUT|DELETE /api/v1/idps/{id}`
+- `GET|POST /api/v1/token-profiles`, `GET|PUT|DELETE /api/v1/token-profiles/{id}`
+- `GET|POST /api/v1/keys`
+- `GET|POST /api/v1/admin/users`, `PUT|DELETE /api/v1/admin/users/{id}`
+- `GET|POST /api/v1/admin/teams`
+- `GET|POST /api/v1/admin/roles`
+- `GET|POST /api/v1/admin/spiffe/workloads`, `GET|PUT|DELETE /api/v1/admin/spiffe/workloads/{id}`
+- `GET /healthz` -> `{"status":"ok","service":"authpole"}`
+
+---
+
+## 4. Key Data Schemas (`pkg/models`)
+
+### `AuthClaims` (JWT Payload)
+- `sub`: Namespaced subject (`"<idp>_<upstream_subject>"`)
+- `upstream_subject`: Raw provider subject
+- `iss`: Tenant issuer URL
+- `aud`: String or array of strings
+- `token_use`: `"access"` | `"id"` | `"refresh"`
+- `jti`, `iat`, `nbf`, `exp`, `nonce`
+- `organization_id`, `app_id`, `workload_id`, `spiffe_id`
+- `scope`, `original_idp`, `email`, `name`, `preferred_username`
+- `roles`, `groups`, `teams`, `custom_claims`
+
+### `IdentityProvider` & `ClaimMapping`
+- `type`: `"oidc"`, `"oauth2"`, `"saml"`, `"mock"`
+- `preset`: `"google"`, `"github"`, `"microsoft"`, `"facebook"`, `"instagram"`
+- `claim_mapping`: dotted JSON paths for `subject`, `email`, `email_verified`, `name`, `username`, `groups`, `roles`, `teams`, `custom` (`map[string]string`)
+
+### `TokenProfile`
+- Built-in defaults: `access_token_ttl_seconds: 900` (15m), `id_token_ttl_seconds: 900` (15m), `refresh_token_enabled: true`, `refresh_token_ttl_seconds: 1209600` (14d), `refresh_token_max_lifetime_seconds: 0`
+- Configurable bounds: access/ID TTL `60s..86400s`; refresh TTL `300s..31536000s`
+
+### `AccessPolicy`
+- `enabled` (`*bool`, defaults to active if any rule is set), `allowed_users`, `allowed_teams`, `allowed_groups`, `required_claims`, `match_mode` (`"all"` or `"any"`)
+
+---
+
+## 5. Deployment & Environment Variables
+
+### Standalone Binary (`cmd/server`)
+```bash
+go build -o bin/authpole ./cmd/server
+./bin/authpole -port=8080 -data-dir=./data
+# Or S3 CAS:
+./bin/authpole -port=8080 -s3-bucket=my-bucket -s3-endpoint=http://localhost:9000
+```
+
+### AWS Lambda (`cmd/lambda`)
+- Runtime: `provided.al2023`, `arm64`, behind API Gateway HTTP API (v2)
+- `S3_BUCKET` (required), `AUTHPOLE_ISSUER_BASE_URL`, `AUTHPOLE_SSM_PREFIX` (default `/authpole/production`), `AUTHPOLE_SKIP_SEED`, `AUTHPOLE_SKIP_SSM`
+- Proxy mTLS termination: `AUTHPOLE_TRUST_PROXY_CLIENT_CERT`, `AUTHPOLE_TRUSTED_PROXIES`, `AUTHPOLE_PROXY_CLIENT_CERT_HEADER` (default `X-Amzn-Mtls-Clientcert`)
+- Platform OAuth: `AUTHPOLE_GOOGLE_CLIENT_ID`, `AUTHPOLE_GOOGLE_CLIENT_SECRET`, `AUTHPOLE_GITHUB_CLIENT_ID`, `AUTHPOLE_GITHUB_CLIENT_SECRET`

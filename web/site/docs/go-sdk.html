@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Embed Auth Pole in Go — Go OIDC Provider &amp; JWT Verifier SDK</title>
+  <meta name="description" content="Embed Auth Pole directly in your Go application using github.com/authpole/authpole. Configure TenantFromHost, IssuerFromHostPattern, and in-process VerifyAccessToken.">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <meta name="theme-color" content="#0f5257">
+
+  <link rel="canonical" href="https://authpole.com/docs/go-sdk.html">
+  <link rel="alternate" hreflang="en" href="https://authpole.com/docs/go-sdk.html">
+  <link rel="alternate" type="text/markdown" href="https://authpole.com/llms-full.txt" title="Auth Pole Complete Technical Documentation">
+  <link rel="service-desc" type="application/vnd.oai.openapi+json" href="https://authpole.com/openapi.json" title="Auth Pole OpenAPI 3.1 Specification">
+
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Auth Pole">
+  <meta property="og:url" content="https://authpole.com/docs/go-sdk.html">
+  <meta property="og:title" content="Embed Auth Pole in Go — Go OIDC Provider &amp; JWT Verifier SDK">
+  <meta property="og:description" content="Mount multi-tenant OIDC discovery, JWKS, and token verification inside your Go HTTP server with zero extra databases.">
+  <meta property="og:image" content="https://authpole.com/og-image.png">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Embed Auth Pole in Go — Go OIDC Provider &amp; JWT Verifier SDK">
+  <meta name="twitter:description" content="Mount multi-tenant OIDC discovery, JWKS, and token verification inside your Go HTTP server.">
+  <meta name="twitter:image" content="https://authpole.com/og-image.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://authpole.com/" },
+          { "@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://authpole.com/docs/" },
+          { "@type": "ListItem", "position": 3, "name": "Embedded Go SDK", "item": "https://authpole.com/docs/go-sdk.html" }
+        ]
+      },
+      {
+        "@type": "TechArticle",
+        "headline": "Embed Auth Pole in Go — Go OIDC Provider & JWT Verifier SDK",
+        "description": "How to embed github.com/authpole/authpole inside an existing Go HTTP service with host-pinned tenancy.",
+        "url": "https://authpole.com/docs/go-sdk.html",
+        "author": { "@type": "Organization", "name": "Auth Pole", "url": "https://authpole.com/" }
+      }
+    ]
+  }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a href="/" class="brand-link" aria-label="Auth Pole Home">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#0F5257"/>
+          <rect x="14.25" y="9" width="3.5" height="16.5" rx="1.2" fill="#FFFFFF"/>
+          <circle cx="16" cy="8.5" r="2.75" fill="#79D4DA"/>
+          <path d="M10.2 12.2a7 7 0 0 0 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+          <path d="M21.8 12.2a7 7 0 0 1 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span>Auth Pole</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="/">Overview</a>
+        <a href="/docs/">Docs</a>
+        <a href="/docs/go-sdk.html">Go SDK</a>
+        <a href="/docs/spiffe.html">SPIFFE</a>
+        <a href="/compare/">Compare</a>
+      </nav>
+      <div class="nav-actions">
+        <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">GitHub</a>
+        <a href="https://console.authpole.com" class="btn btn-primary js-console-link">Open Console</a>
+      </div>
+      <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <a href="/docs/">Docs</a>
+          <span>/</span>
+          <span>Embedded Go SDK</span>
+        </nav>
+        <h1>Embed Auth Pole in a Go Service</h1>
+        <p class="hero-lead">
+          Import <code>github.com/authpole/authpole</code> to run a full multi-tenant OIDC provider and SPIFFE SVID issuer inside your existing Go binary, sharing your storage and HTTP router.
+        </p>
+      </div>
+    </section>
+
+    <div class="container doc-layout">
+      <aside class="doc-sidebar" aria-label="Documentation Navigation">
+        <div class="doc-sidebar-title">Guides</div>
+        <nav class="doc-nav">
+          <a href="/docs/">Overview &amp; Quickstart</a>
+          <a href="/docs/go-sdk.html" class="active">Embedded Go SDK</a>
+          <a href="/docs/oidc-federation.html">OIDC &amp; Claim Mapping</a>
+          <a href="/docs/spiffe.html">SPIFFE M2M Identity</a>
+          <a href="/compare/">Comparison Matrix</a>
+        </nav>
+      </aside>
+
+      <article class="doc-article">
+        <h2>Install the Go Module</h2>
+        <pre class="doc-code">go get github.com/authpole/authpole</pre>
+
+        <h2>Construct &amp; Mount a Provider</h2>
+        <p>
+          When embedded via <code>authpole.New</code>, Auth Pole never starts its own listener or reads global configuration. Supply your own <code>storage.Storage</code> implementation (built-in S3 CAS, filesystem, in-memory, or a custom adapter).
+        </p>
+        <pre class="doc-code">package main
+
+import (
+    "net/http"
+
+    "github.com/authpole/authpole"
+    "github.com/authpole/authpole/pkg/storage"
+)
+
+func main() {
+    store, err := storage.NewFSStorage("./data")
+    if err != nil {
+        panic(err)
+    }
+    defer store.Close()
+
+    provider, err := authpole.New(authpole.Config{
+        Storage:        store,
+        IssuerResolver: authpole.IssuerFromHostPattern("https://%s.example.com"),
+        TenantResolver: authpole.TenantFromHost("example.com", "app", "admin", "www"),
+        RequireTenant:  true,
+    })
+    if err != nil {
+        panic(err)
+    }
+
+    mux := http.NewServeMux()
+    mux.Handle("/", provider.Handler())
+    http.ListenAndServe(":8080", mux)
+}</pre>
+
+        <h2>Host-Pinned Multi-Tenancy Security</h2>
+        <p>
+          <code>TenantFromHost(baseDomain, reserved...)</code> extracts the single-label subdomain (for example <code>acme.example.com</code> resolves to <code>acme</code>) while rejecting the apex domain, multi-level subdomains, foreign domains, and reserved system hostnames like <code>admin</code> or <code>app</code>.
+        </p>
+        <p>
+          Crucially, <code>provider.Handler()</code> strips caller-supplied <code>?organization=</code>, <code>?tenant=</code>, <code>X-Organization-ID</code>, and <code>X-Tenant-ID</code> values and pins the resolved tenant onto the request so a caller on one tenant's hostname can never request another tenant's discovery document or JWKS.
+        </p>
+
+        <h2>Verify Access Tokens In-Process</h2>
+        <p>
+          Protected handlers validate bearer tokens with zero network hops using <code>VerifyAccessToken</code>, which reads from the shared sharded in-memory cache (with cold-start fallback to storage):
+        </p>
+        <pre class="doc-code">claims, err := provider.VerifyAccessToken(r.Context(), orgID, "billing-api", bearerToken)
+if err != nil {
+    http.Error(w, "unauthorized", http.StatusUnauthorized)
+    return
+}
+// claims.Subject, claims.UpstreamSubject, claims.Email, claims.Roles, claims.Groups</pre>
+        <p>
+          <code>VerifyAccessToken</code> fails closed unless all five checks succeed: matching tenant issuer, matching target audience, valid RS256 signature, unexpired timestamp, and <code>token_use == "access"</code> (blocking ID token replay).
+        </p>
+
+        <h2>Storage Interface</h2>
+        <p>Implement <code>storage.Storage</code> to persist Auth Pole records inside your own database or key-value store:</p>
+        <pre class="doc-code">type Storage interface {
+    Get(ctx context.Context, key string) (*models.StoredRecord, error)
+    Put(ctx context.Context, key string, data []byte, expectedVersion string) (string, error)
+    Delete(ctx context.Context, key string, expectedVersion string) error
+    List(ctx context.Context, prefix string) ([]*models.StoredRecord, error)
+    Close() error
+}</pre>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>Auth Pole &mdash; Zero-database OIDC federation &amp; SPIFFE M2M identity.</div>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/docs/">Docs</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="/openapi.json">OpenAPI</a>
+        <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auth Pole Documentation — OIDC Federation, Go SDK &amp; SPIFFE SVIDs</title>
+  <meta name="description" content="Complete technical documentation for Auth Pole: 60-second quickstart, Go embedding SDK, declarative OIDC claim mapping, SPIFFE mTLS SVIDs, and S3 CAS deployment.">
+  <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+  <meta name="theme-color" content="#0f5257">
+
+  <link rel="canonical" href="https://authpole.com/docs/">
+  <link rel="alternate" hreflang="en" href="https://authpole.com/docs/">
+  <link rel="alternate" type="text/markdown" href="https://authpole.com/llms.txt" title="Auth Pole LLM Summary">
+  <link rel="alternate" type="text/markdown" href="https://authpole.com/llms-full.txt" title="Auth Pole Complete Technical Documentation">
+  <link rel="service-desc" type="application/vnd.oai.openapi+json" href="https://authpole.com/openapi.json" title="Auth Pole OpenAPI 3.1 Specification">
+
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Auth Pole">
+  <meta property="og:url" content="https://authpole.com/docs/">
+  <meta property="og:title" content="Auth Pole Documentation — OIDC Federation, Go SDK &amp; SPIFFE SVIDs">
+  <meta property="og:description" content="Quickstart, Go SDK reference, OIDC federation claim mapping, SPIFFE mTLS JWT-SVIDs, and S3 CAS deployment.">
+  <meta property="og:image" content="https://authpole.com/og-image.png">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Auth Pole Documentation — OIDC Federation, Go SDK &amp; SPIFFE SVIDs">
+  <meta name="twitter:description" content="Quickstart, Go SDK reference, OIDC federation claim mapping, SPIFFE mTLS JWT-SVIDs, and S3 CAS deployment.">
+  <meta name="twitter:image" content="https://authpole.com/og-image.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://authpole.com/" },
+          { "@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://authpole.com/docs/" }
+        ]
+      },
+      {
+        "@type": "TechArticle",
+        "headline": "Auth Pole Documentation — OIDC Federation, Go SDK & SPIFFE SVIDs",
+        "description": "Complete developer documentation for running, embedding, and integrating Auth Pole.",
+        "url": "https://authpole.com/docs/",
+        "author": { "@type": "Organization", "name": "Auth Pole", "url": "https://authpole.com/" },
+        "publisher": { "@type": "Organization", "name": "Auth Pole", "url": "https://authpole.com/" }
+      }
+    ]
+  }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <header class="site-header" id="siteHeader">
+    <div class="container nav-inner">
+      <a href="/" class="brand-link" aria-label="Auth Pole Home">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#0F5257"/>
+          <rect x="14.25" y="9" width="3.5" height="16.5" rx="1.2" fill="#FFFFFF"/>
+          <circle cx="16" cy="8.5" r="2.75" fill="#79D4DA"/>
+          <path d="M10.2 12.2a7 7 0 0 0 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+          <path d="M21.8 12.2a7 7 0 0 1 0 9.6" stroke="#79D4DA" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span>Auth Pole</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="/">Overview</a>
+        <a href="/docs/">Docs</a>
+        <a href="/docs/go-sdk.html">Go SDK</a>
+        <a href="/docs/spiffe.html">SPIFFE</a>
+        <a href="/compare/">Compare</a>
+      </nav>
+      <div class="nav-actions">
+        <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer" class="btn btn-ghost">GitHub</a>
+        <a href="https://console.authpole.com" class="btn btn-primary js-console-link">Open Console</a>
+      </div>
+      <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span>/</span>
+          <span>Documentation</span>
+        </nav>
+        <h1>Auth Pole Technical Documentation</h1>
+        <p class="hero-lead">
+          Everything you need to embed Auth Pole in Go, federate upstream OIDC/OAuth2 providers without a user database, issue mTLS SPIFFE JWT-SVIDs, and run stateless on S3 Compare-And-Swap.
+        </p>
+      </div>
+    </section>
+
+    <div class="container doc-layout">
+      <aside class="doc-sidebar" aria-label="Documentation Navigation">
+        <div class="doc-sidebar-title">Guides</div>
+        <nav class="doc-nav">
+          <a href="/docs/" class="active">Overview &amp; Quickstart</a>
+          <a href="/docs/go-sdk.html">Embedded Go SDK</a>
+          <a href="/docs/oidc-federation.html">OIDC &amp; Claim Mapping</a>
+          <a href="/docs/spiffe.html">SPIFFE M2M Identity</a>
+          <a href="/compare/">Comparison Matrix</a>
+        </nav>
+        <div class="doc-sidebar-title" style="margin-top:20px;">For AI Agents</div>
+        <nav class="doc-nav">
+          <a href="/llms.txt">llms.txt</a>
+          <a href="/llms-full.txt">llms-full.txt</a>
+          <a href="/openapi.json">openapi.json</a>
+          <a href="/.well-known/agent.json">agent.json</a>
+        </nav>
+      </aside>
+
+      <article class="doc-article">
+        <h2>Core Architecture Guides</h2>
+        <div class="doc-cards">
+          <a class="doc-card" href="/docs/go-sdk.html">
+            <span class="doc-card-kicker">Go Module</span>
+            <h3>Embed Auth Pole in Go</h3>
+            <p>Use <code>authpole.New</code>, <code>TenantFromHost</code>, <code>IssuerFromHostPattern</code>, and <code>VerifyAccessToken</code> inside your existing Go service.</p>
+          </a>
+          <a class="doc-card" href="/docs/oidc-federation.html">
+            <span class="doc-card-kicker">Human Auth</span>
+            <h3>OIDC &amp; OAuth2 Federation</h3>
+            <p>Configure Google, GitHub, Microsoft, Okta, declarative <code>ClaimMapping</code>, <code>AccessPolicy</code>, and <code>TokenProfile</code> lifetimes.</p>
+          </a>
+          <a class="doc-card" href="/docs/spiffe.html">
+            <span class="doc-card-kicker">Machine Identity</span>
+            <h3>SPIFFE SVIDs via mTLS</h3>
+            <p>Mint 15-minute JWT-SVIDs from real mTLS client certificates or verified ALB/Envoy proxies and verify offline via trust bundles.</p>
+          </a>
+          <a class="doc-card" href="/compare/">
+            <span class="doc-card-kicker">Evaluation</span>
+            <h3>Auth Pole vs Alternatives</h3>
+            <p>Technical comparison against Keycloak, Auth0/Okta, SPIRE, and custom OAuth2 implementations.</p>
+          </a>
+        </div>
+
+        <h2>60-Second Local Quickstart</h2>
+        <p>Run the standalone Go server with local filesystem storage (or pass <code>-s3-bucket</code> for Amazon S3 CAS persistence):</p>
+        <pre class="doc-code">go build -o bin/authpole ./cmd/server
+./bin/authpole -port=8080 -data-dir=./data</pre>
+
+        <h2>Protocol &amp; Discovery Endpoints</h2>
+        <p>Every Auth Pole instance exposes standard OIDC, RFC 8414, JWKS, SPIFFE, and access-path validation routes globally and per-tenant under <code>/organizations/{org_id}</code> (or <code>/tenants/{org_id}</code>):</p>
+        <div class="doc-table-wrap">
+          <table class="doc-table">
+            <thead>
+              <tr>
+                <th>Endpoint</th>
+                <th>Protocol / Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>GET /.well-known/openid-configuration</code></td>
+                <td>OIDC Discovery metadata (also scoped at <code>/organizations/{org}/.well-known/openid-configuration</code>)</td>
+              </tr>
+              <tr>
+                <td><code>GET /.well-known/oauth-authorization-server</code></td>
+                <td>RFC 8414 OAuth 2.0 Authorization Server Metadata (used by MCP clients and OAuth2 agents)</td>
+              </tr>
+              <tr>
+                <td><code>GET /.well-known/jwks.json</code></td>
+                <td>Public RS256 JSON Web Key Set for offline token verification</td>
+              </tr>
+              <tr>
+                <td><code>GET /oauth/v2/authorize</code></td>
+                <td>Initiates OIDC authorization code flow (enforces <code>S256</code> PKCE for public clients)</td>
+              </tr>
+              <tr>
+                <td><code>POST /oauth/v2/token</code></td>
+                <td>Exchanges authorization code or rotating refresh token for access and ID JWTs</td>
+              </tr>
+              <tr>
+                <td><code>POST /api/v1/spiffe/svid</code></td>
+                <td>Exchanges mTLS client certificate proof for a 15-minute SPIFFE JWT-SVID</td>
+              </tr>
+              <tr>
+                <td><code>GET /.well-known/spiffe/bundle</code></td>
+                <td>Tenant SPIFFE trust bundle (JWKS) for offline SVID validation</td>
+              </tr>
+              <tr>
+                <td><code>GET /api/v1/auth/validate</code></td>
+                <td>Access-path token validator requiring <code>X-Expected-Audience</code> and optional <code>X-Required-Scopes</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2>Environment Variables &amp; CLI Flags</h2>
+        <div class="doc-table-wrap">
+          <table class="doc-table">
+            <thead>
+              <tr>
+                <th>Variable / Flag</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>PORT</code> / <code>-port</code></td>
+                <td>HTTP listen port for standalone server (default <code>8080</code>)</td>
+              </tr>
+              <tr>
+                <td><code>-data-dir</code></td>
+                <td>Local JayDB filesystem directory when <code>S3_BUCKET</code> is unset (default <code>./data</code>)</td>
+              </tr>
+              <tr>
+                <td><code>S3_BUCKET</code> / <code>-s3-bucket</code></td>
+                <td>Amazon S3 (or MinIO) bucket name for conditional ETag Compare-And-Swap persistence</td>
+              </tr>
+              <tr>
+                <td><code>S3_ENDPOINT</code> / <code>-s3-endpoint</code></td>
+                <td>Custom S3-compatible endpoint URL (e.g., <code>http://localhost:9000</code> for MinIO)</td>
+              </tr>
+              <tr>
+                <td><code>AUTHPOLE_ISSUER_BASE_URL</code></td>
+                <td>Public issuer base URL (e.g., <code>https://access.authpole.com</code>)</td>
+              </tr>
+              <tr>
+                <td><code>AUTHPOLE_TRUST_PROXY_CLIENT_CERT</code></td>
+                <td>Enable trusted proxy mTLS header parsing (default <code>false</code>)</td>
+              </tr>
+              <tr>
+                <td><code>AUTHPOLE_TRUSTED_PROXIES</code></td>
+                <td>Comma-separated IP/CIDR allow-list of terminating proxies permitted to forward client certificates</td>
+              </tr>
+              <tr>
+                <td><code>AUTHPOLE_PROXY_CLIENT_CERT_HEADER</code></td>
+                <td>Header name carrying URL-encoded PEM cert (default <code>X-Amzn-Mtls-Clientcert</code>)</td>
+              </tr>
+              <tr>
+                <td><code>AUTHPOLE_GOOGLE_CLIENT_ID</code> / <code>_SECRET</code></td>
+                <td>Platform Google OAuth credentials (also <code>AUTHPOLE_GITHUB_CLIENT_ID</code> / <code>_SECRET</code>)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2>Optimistic Concurrency (CAS) on the Admin API</h2>
+        <p>
+          All configuration objects (organizations, applications, upstream IdPs, token profiles, signing keys, SPIFFE workloads, RBAC roles/teams/users) carry an ETag <code>version</code> string. Admin API writes pass <code>X-Expected-Version</code> and return <code>409 Conflict</code> (<code>cas_conflict</code>) on stale updates, ensuring lock-free safety across AWS Lambda instances and standalone replicas without a SQL database.
+        </p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>Auth Pole &mdash; Zero-database OIDC federation &amp; SPIFFE M2M identity.</div>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/docs/">Docs</a>
+        <a href="/llms.txt">llms.txt</a>
+        <a href="/openapi.json">OpenAPI</a>
+        <a href="https://github.com/authpole/authpole" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/js/site.js"></script>
+</body>
+</html>
