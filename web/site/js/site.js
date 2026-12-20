@@ -230,6 +230,8 @@ mux.Handle("/", provider.Handler())
     flowArtifactTitle.textContent = step.artifactTitle;
     flowArtifactEndpoint.textContent = step.endpoint;
     flowArtifactCode.textContent = step.code;
+    delete flowArtifactCode.dataset.lang;
+    if (window.apHighlight) window.apHighlight(flowArtifactCode);
     flowFootnoteText.textContent = step.footnote;
   }
 
