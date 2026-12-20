@@ -787,6 +787,12 @@ pre {
 .tok-fn { color: #67e8f9; }
 .tok-cmt { color: #7b8698; }
 .tok-num { color: #86efac; }
+.tok-attr { color: #c4a7ff; }
+.tok-flag { color: #f0abfc; }
+.tok-var { color: #fda4af; }
+.tok-type { color: #fcd34d; }
+.tok-kw { font-weight: 500; }
+.tok-cmt { font-style: italic; }
 
 /* ===========================
    Comparison Table
